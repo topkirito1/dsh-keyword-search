@@ -20,8 +20,8 @@ DeepSeek Harness 当前对话内的关键词搜索：会话标题栏的放大镜
 # npm
 dsh plugin --profile desktop add dsh-keyword-search
 
-# from GitHub (replace the owner with your GitHub user or the published repo owner)
-dsh plugin --profile desktop add github:<owner>/dsh-keyword-search
+# from GitHub
+dsh plugin --profile desktop add github:topkirito1/dsh-keyword-search
 ```
 
 Or in the DSH GUI: **Plugins → Add plugin** and enter `dsh-keyword-search`. Refresh the page after enabling; the button appears at the right of the conversation header, before the `…` menu.

@@ -5,6 +5,14 @@
   "type": "module",
   "license": "MIT",
   "author": "liuyan",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/topkirito1/dsh-keyword-search.git"
+  },
+  "homepage": "https://github.com/topkirito1/dsh-keyword-search#readme",
+  "bugs": {
+    "url": "https://github.com/topkirito1/dsh-keyword-search/issues"
+  },
   "keywords": [
     "dsh",
     "dsh-plugin",
