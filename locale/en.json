@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Keyword search",
+    "description": "Adds a search button to the conversation header and opens it with Ctrl+F. Finds every keyword match in the loaded conversation, filters by type (you / assistant / tool / context / other), jumps to a match while expanding folded content automatically, and keeps the panel open for the next hit. It reads only the loaded conversation and sends nothing elsewhere; turn it off to remove the button."
+  }
+}

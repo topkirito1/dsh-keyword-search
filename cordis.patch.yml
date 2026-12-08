@@ -1,0 +1,3 @@
+- insert:
+    - id: keyword-search
+      name: dsh-keyword-search

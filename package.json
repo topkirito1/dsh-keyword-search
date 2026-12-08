@@ -1,0 +1,59 @@
+{
+  "name": "dsh-keyword-search",
+  "version": "1.0.0",
+  "description": "关键词搜索：在 DeepSeek Harness 当前对话内按 Ctrl+F 搜索关键字，支持类型筛选、折叠内容自动展开并跳转。Keyword search inside the current DSH conversation with Ctrl+F, type filters, and jump-to-match.",
+  "type": "module",
+  "license": "MIT",
+  "author": "liuyan",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "cordis-plugin",
+    "search",
+    "keyword",
+    "conversation",
+    "ctrl-f",
+    "ui"
+  ],
+  "engines": {
+    "node": ">=20",
+    "dsh": ">=0.2.0-0 <0.3.0-0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "check": "node --check client.js && node --check index.js"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

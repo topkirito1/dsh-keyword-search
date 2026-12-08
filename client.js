@@ -1,0 +1,809 @@
+window.__ModuleLoader__.load({
+  id: 'dsh-keyword-search',
+  factory(require) {
+    const React = require('react')
+    const { createPortal } = require('react-dom')
+    const h = React.createElement
+
+    const NS = 'keyword-search'
+    const SLOT = 'conversation.session.header.utilities'
+    const ORDER = 30
+    const RESULT_LIMIT = 150
+    const COUNT_LIMIT = 5000
+    const NODE_LIMIT = 30
+    const TEXT_LIMIT = 200000
+    const PANEL_WIDTH = 460
+
+    const EN = {
+      'button.label': 'Search conversation',
+      'button.close': 'Close search',
+      'button.shortcut': 'Ctrl+F',
+      'filter.label': 'Type',
+      'filter.all': 'All',
+      'filter.user': 'You',
+      'filter.assistant': 'Assistant',
+      'filter.tool': 'Tool',
+      'filter.context': 'Context',
+      'filter.other': 'Other',
+      'panel.placeholder': 'Search this conversation…',
+      'panel.empty': 'No matches in this conversation',
+      'panel.emptyFiltered': 'No matches for this type',
+      'panel.idle': 'Type a keyword to search messages, reasoning, tool calls and outputs.',
+      'panel.scope': 'Searches the loaded conversation only',
+      'panel.hint': '↑↓ move · ←→ type · Enter jump · Esc close',
+      'panel.count': '{count} matches',
+      'panel.capped': 'Showing {shown} of {count} matches',
+      'panel.truncated': '{count} very long entries searched only up to 200k characters',
+      'panel.notVisible': 'This match is not visible right now — expand the folded section, then try again',
+      'panel.notShown': 'Not shown',
+      'role.user': 'You',
+      'role.assistant': 'Assistant',
+      'role.tool': 'Tool',
+      'role.context': 'Context',
+      'role.notice': 'Notice',
+      'role.command': 'Command',
+      'role.compaction': 'Summary',
+      'role.error': 'Error',
+      'role.retry': 'Retry',
+      'role.workflow': 'Workflow',
+      'role.system': 'System',
+      'role.other': 'Other',
+      'turn.label': 'Turn {turn}',
+    }
+
+    const ZH = {
+      'button.label': '搜索对话',
+      'button.close': '关闭搜索',
+      'button.shortcut': 'Ctrl+F',
+      'filter.label': '类型',
+      'filter.all': '全部',
+      'filter.user': '你',
+      'filter.assistant': '助手',
+      'filter.tool': '工具',
+      'filter.context': '上下文',
+      'filter.other': '其他',
+      'panel.placeholder': '搜索本对话…',
+      'panel.empty': '本对话中没有匹配',
+      'panel.emptyFiltered': '该类型下没有匹配',
+      'panel.idle': '输入关键字，搜索消息、推理、工具调用与输出。',
+      'panel.scope': '仅搜索已加载的对话内容',
+      'panel.hint': '↑↓ 结果 · ←→ 筛选 · Enter 跳转 · Esc 关闭',
+      'panel.count': '{count} 处匹配',
+      'panel.capped': '共 {count} 处，显示前 {shown} 处',
+      'panel.truncated': '{count} 条超长内容只搜索了前 20 万字符',
+      'panel.notVisible': '该匹配当前不可见（可能已折叠或未加载），请展开后重试',
+      'panel.notShown': '未显示',
+      'role.user': '你',
+      'role.assistant': '助手',
+      'role.tool': '工具',
+      'role.context': '上下文',
+      'role.notice': '通知',
+      'role.command': '命令',
+      'role.compaction': '压缩摘要',
+      'role.error': '错误',
+      'role.retry': '重试',
+      'role.workflow': '工作流',
+      'role.system': '系统',
+      'role.other': '其他',
+      'turn.label': '第 {turn} 轮',
+    }
+
+    const CSS = `
+.dsh-conv-search__trigger{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none}
+.dsh-conv-search__trigger:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.dsh-conv-search__trigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.dsh-conv-search__panel{position:fixed;z-index:1200;display:flex;flex-direction:column;max-height:min(60vh,520px);overflow:hidden;background:var(--dsw-alias-bg-overlay);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;box-shadow:0 10px 28px color-mix(in srgb,var(--dsw-alias-label-primary) 12%,transparent);color:var(--dsw-alias-label-primary);font-size:13px;line-height:1.5}
+.dsh-conv-search__head{display:flex;align-items:center;gap:8px;height:42px;padding:0 10px;border-bottom:1px solid var(--dsw-alias-border-l1);flex:none}
+.dsh-conv-search__head-icon{display:flex;color:var(--dsw-alias-label-secondary);flex:none}
+.dsh-conv-search__input{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:14px}
+.dsh-conv-search__input::placeholder{color:var(--dsw-alias-label-secondary);opacity:.75}
+.dsh-conv-search__count{flex:none;color:var(--dsw-alias-label-secondary);font-size:12px;font-variant-numeric:tabular-nums}
+.dsh-conv-search__close{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none}
+.dsh-conv-search__close:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.dsh-conv-search__filters{display:flex;align-items:center;gap:4px;flex:none;padding:6px 10px;overflow-x:auto;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.dsh-conv-search__filter{flex:none;height:24px;padding:0 9px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}
+.dsh-conv-search__filter:hover{background:var(--dsw-alias-bg-layer-2)}
+.dsh-conv-search__filter.is-active{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l1);color:var(--dsw-alias-label-primary);font-weight:600}
+.dsh-conv-search__list{flex:1;overflow-y:auto;padding:6px}
+.dsh-conv-search__row{display:flex;flex-direction:column;gap:3px;padding:7px 9px;border:1px solid transparent;border-radius:8px;cursor:pointer}
+.dsh-conv-search__row.is-active{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l1)}
+.dsh-conv-search__meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.dsh-conv-search__role{flex:none;padding:0 5px;border-radius:5px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:11px;font-weight:600;line-height:18px}
+.dsh-conv-search__chip{flex:none;color:var(--dsw-alias-label-secondary);font-size:11px}
+.dsh-conv-search__chip--muted{color:var(--dsw-alias-state-idle-primary)}
+.dsh-conv-search__time{flex:none;color:var(--dsw-alias-label-secondary);font-size:11px;font-variant-numeric:tabular-nums}
+.dsh-conv-search__snippet{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;color:var(--dsw-alias-label-primary);font-size:13px;word-break:break-word;overflow-wrap:anywhere}
+.dsh-conv-search__mark{padding:0 1px;border-radius:3px;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 22%,transparent);color:inherit}
+.dsh-conv-search__empty{flex:1;padding:22px 16px;text-align:center;color:var(--dsw-alias-label-secondary)}
+.dsh-conv-search__foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-top:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);font-size:11px;flex:none}
+.dsh-conv-search__foot-note{color:var(--dsw-alias-state-warn-primary)}
+`
+
+    const SKIP_KINDS = new Set(['system-prompt', 'turn-tail', 'turn-process', 'command-input'])
+    let panelSeq = 0
+
+    function pushString(parts, value) {
+      if (typeof value === 'string' && value.length > 0) parts.push(value)
+    }
+
+    function pushContentBlocks(parts, blocks) {
+      if (!Array.isArray(blocks)) return
+      for (const block of blocks) {
+        if (block === null || typeof block !== 'object') continue
+        if (block.type === 'text' || block.type === 'reasoning') pushString(parts, block.text)
+        else if (block.type === 'tool-call') {
+          pushString(parts, block.name)
+          pushString(parts, block.arguments)
+        } else if (block.type === 'file') {
+          if (block.attachment && typeof block.attachment === 'object') pushString(parts, block.attachment.name)
+        } else if (typeof block.text === 'string') pushString(parts, block.text)
+      }
+    }
+
+    function pushAssistantBlocks(parts, blocks) {
+      if (!Array.isArray(blocks)) return
+      for (const block of blocks) {
+        if (block === null || typeof block !== 'object') continue
+        if (block.kind === 'text' || block.kind === 'reasoning') pushString(parts, block.text)
+        else if (block.kind === 'tool-call') {
+          pushString(parts, block.name)
+          pushString(parts, block.argsRaw)
+        } else if (block.kind === 'other') pushContentBlocks(parts, [block.block])
+        else if (typeof block.text === 'string') pushString(parts, block.text)
+      }
+    }
+
+    function pushToolRoot(parts, root, depth) {
+      if (root === null || typeof root !== 'object' || depth > 8) return
+      pushString(parts, root.name)
+      pushString(parts, root.argsRaw)
+      pushContentBlocks(parts, root.content)
+      if (root.error && typeof root.error === 'object') {
+        pushString(parts, root.error.reason)
+        pushString(parts, root.error.message)
+      }
+      if (Array.isArray(root.subCalls)) for (const sub of root.subCalls) pushToolRoot(parts, sub, depth + 1)
+    }
+
+    function safeJson(value) {
+      try {
+        const text = JSON.stringify(value)
+        if (typeof text !== 'string') return { text: '', truncated: false }
+        const truncated = text.length > 20000
+        return { text: truncated ? text.slice(0, 20000) : text, truncated }
+      } catch {
+        return { text: '', truncated: false }
+      }
+    }
+
+    const textCache = new WeakMap()
+
+    function textEntry(node) {
+      if (node === null || typeof node !== 'object') return { text: '', lower: '', truncated: false }
+      const cached = textCache.get(node)
+      if (cached !== undefined) return cached
+      const data = node.data
+      const parts = []
+      let jsonTruncated = false
+      if (data && typeof data === 'object') {
+        switch (node.kind) {
+          case 'user':
+          case 'steering':
+          case 'context':
+          case 'turn-trigger':
+          case 'question-reply':
+            pushContentBlocks(parts, data.content)
+            pushString(parts, data.text)
+            break
+          case 'assistant-step': {
+            const finalNode = data.finalNode
+            const blocks = finalNode && Array.isArray(finalNode.blocks) ? finalNode.blocks : data.blocks
+            pushAssistantBlocks(parts, blocks)
+            break
+          }
+          case 'tool-call':
+            pushToolRoot(parts, data.root, 0)
+            break
+          case 'command':
+            pushString(parts, data.name)
+            pushString(parts, data.args)
+            if (data.outcome && typeof data.outcome === 'object') pushString(parts, data.outcome.text)
+            break
+          case 'manual-compaction':
+            if (data.command && typeof data.command === 'object') {
+              pushString(parts, data.command.name)
+              pushString(parts, data.command.args)
+            }
+            if (data.compaction && typeof data.compaction === 'object') pushString(parts, data.compaction.summary)
+            break
+          case 'compaction':
+            pushString(parts, data.summary)
+            break
+          case 'turn-error':
+            pushString(parts, data.message)
+            break
+          default:
+            if (data.data !== undefined) {
+              const json = safeJson(data.data)
+              pushString(parts, json.text)
+              jsonTruncated = json.truncated
+            } else if (Array.isArray(data.blocks)) pushAssistantBlocks(parts, data.blocks)
+            else if (Array.isArray(data.content)) pushContentBlocks(parts, data.content)
+            else if (typeof data.text === 'string') pushString(parts, data.text)
+            else if (typeof data.message === 'string') pushString(parts, data.message)
+        }
+      }
+      const whole = parts.join('\n')
+      const truncated = jsonTruncated || whole.length > TEXT_LIMIT
+      const text = truncated ? whole.slice(0, TEXT_LIMIT) : whole
+      const entry = { text, lower: text.toLowerCase(), truncated }
+      textCache.set(node, entry)
+      return entry
+    }
+
+    function turnOf(node) {
+      const location = node.location
+      if (location && (location.kind === 'turn' || location.kind === 'step')) return location.turn.turn
+      return undefined
+    }
+
+    function timeOf(node) {
+      const data = node.data
+      if (data && typeof data === 'object') {
+        if (typeof data.time === 'number') return data.time
+        if (data.root && typeof data.root.time === 'number') return data.root.time
+      }
+      const location = node.location
+      if (location && (location.kind === 'turn' || location.kind === 'step')) {
+        const start = location.turn.start
+        if (start && typeof start.time === 'number') return start.time
+      }
+      return undefined
+    }
+
+    function makeResult(node, text, index, length, shown) {
+      const start = Math.max(0, index - 64)
+      const end = Math.min(text.length, index + length + 96)
+      return {
+        key: node.key,
+        kind: node.kind,
+        index,
+        turn: turnOf(node),
+        time: timeOf(node),
+        shown,
+        before: (start > 0 ? '…' : '') + text.slice(start, index),
+        match: text.slice(index, index + length),
+        after: text.slice(index + length, end) + (end < text.length ? '…' : ''),
+      }
+    }
+
+    const FILTERS = ['all', 'user', 'assistant', 'tool', 'context', 'other']
+
+    function categoryOf(kind) {
+      switch (kind) {
+        case 'user':
+        case 'steering':
+          return 'user'
+        case 'assistant-step':
+          return 'assistant'
+        case 'tool-call':
+          return 'tool'
+        case 'context':
+        case 'turn-trigger':
+        case 'question-reply':
+          return 'context'
+        default:
+          return 'other'
+      }
+    }
+
+    function collectMatches(store, order, query, filter) {
+      const needle = query.trim()
+      if (!needle) return { matches: [], total: 0, truncated: 0 }
+      if (!store || typeof store.values !== 'function') return { matches: [], total: 0, truncated: 0 }
+      const lower = needle.toLowerCase()
+      const shownKeys = new Set(Array.isArray(order) ? order : [])
+      const nodes = Array.from(store.values()).sort((left, right) => {
+        const delta = (left.anchorSeq || 0) - (right.anchorSeq || 0)
+        if (delta !== 0) return delta
+        return left.key < right.key ? -1 : left.key > right.key ? 1 : 0
+      })
+      const matches = []
+      let total = 0
+      let truncated = 0
+      for (const node of nodes) {
+        if (SKIP_KINDS.has(node.kind)) continue
+        if (filter !== 'all' && categoryOf(node.kind) !== filter) continue
+        const entry = textEntry(node)
+        if (entry.text.length === 0) continue
+        if (entry.truncated) truncated += 1
+        let index = entry.lower.indexOf(lower)
+        let perNode = 0
+        while (index !== -1 && total < COUNT_LIMIT) {
+          total += 1
+          if (matches.length < RESULT_LIMIT && perNode < NODE_LIMIT) {
+            matches.push(makeResult(node, entry.text, index, needle.length, shownKeys.has(node.key)))
+            perNode += 1
+          }
+          index = entry.lower.indexOf(lower, index + lower.length)
+        }
+        if (total >= COUNT_LIMIT) break
+      }
+      return { matches, total, truncated }
+    }
+
+    function roleLabel(t, kind) {
+      switch (kind) {
+        case 'user':
+        case 'steering':
+          return t('role.user')
+        case 'assistant-step':
+          return t('role.assistant')
+        case 'tool-call':
+          return t('role.tool')
+        case 'context':
+          return t('role.context')
+        case 'turn-trigger':
+        case 'question-reply':
+          return t('role.notice')
+        case 'command':
+        case 'command-input':
+        case 'manual-compaction':
+          return t('role.command')
+        case 'compaction':
+          return t('role.compaction')
+        case 'turn-error':
+          return t('role.error')
+        case 'model-retry':
+          return t('role.retry')
+        case 'workflow-run':
+          return t('role.workflow')
+        case 'system-prompt':
+          return t('role.system')
+        default:
+          return t('role.other')
+      }
+    }
+
+    function formatTime(value) {
+      try {
+        return new Date(value).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+      } catch {
+        return ''
+      }
+    }
+
+    function attributeEscape(value) {
+      return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+    }
+
+    function searchScrollRoot(sessionId) {
+      const wanted = String(sessionId)
+      for (const element of document.querySelectorAll('[data-conversation-content]')) {
+        if (element.getAttribute('data-conversation-session') !== wanted) continue
+        const scroller = element.querySelector('[data-conversation-scroll]')
+        if (scroller !== null) return scroller
+      }
+      return document.querySelector('[data-conversation-scroll]')
+    }
+
+    function SearchIcon(props) {
+      const size = props && props.size ? props.size : 16
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': true,
+      }, h('circle', { cx: 6.9, cy: 6.9, r: 4.6, stroke: 'currentColor', strokeWidth: 1.6 }),
+        h('path', { d: 'M10.4 10.4 14 14', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' }))
+    }
+
+    function CloseIcon() {
+      return h('svg', {
+        width: 14, height: 14, viewBox: '0 0 14 14', fill: 'none', 'aria-hidden': true,
+      }, h('path', { d: 'M3.5 3.5 10.5 10.5M10.5 3.5 3.5 10.5', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' }))
+    }
+
+    function SearchPanel(props) {
+      const { useChat, sessionId, translate: t, anchorEl, onClose, query, onQueryChange, filter, onFilterChange, focusTick } = props
+      const order = useChat(snapshot => snapshot.order)
+      // Finalized message content arrives through legacy.nodes; it is the re-search signal for settled text.
+      const legacyNodes = useChat(snapshot => snapshot.legacy.nodes)
+      const store = useChat(snapshot => snapshot.nodes)
+      const [settledQuery, setSettledQuery] = React.useState(query)
+      const [active, setActive] = React.useState(0)
+      const [position, setPosition] = React.useState(null)
+      const [notice, setNotice] = React.useState('')
+      const pendingJumpRef = React.useRef(false)
+      const inputRef = React.useRef(null)
+      const panelRef = React.useRef(null)
+      const listRef = React.useRef(null)
+      const keyHandlerRef = React.useRef(null)
+      const [uid] = React.useState(() => `dsh-conv-search-${panelSeq++}`)
+      const listId = `${uid}-list`
+      const itemId = index => `${uid}-option-${index}`
+
+      React.useEffect(() => {
+        const timer = setTimeout(() => setSettledQuery(query), 120)
+        return () => clearTimeout(timer)
+      }, [query])
+
+      const search = React.useMemo(
+        () => collectMatches(store, order, settledQuery, filter),
+        [store, order, legacyNodes, settledQuery, filter],
+      )
+      const results = search.matches
+      const activeIndex = results.length === 0 ? 0 : Math.min(active, results.length - 1)
+      const hasQuery = settledQuery.trim().length > 0
+      const ready = position !== null
+      const countText = !hasQuery || search.total === 0
+        ? ''
+        : search.total > results.length
+          ? t('panel.capped', { shown: results.length, count: search.total })
+          : t('panel.count', { count: search.total })
+
+      React.useEffect(() => {
+        const timer = setTimeout(() => {
+          const input = inputRef.current
+          if (input !== null) input.focus()
+        }, 30)
+        return () => clearTimeout(timer)
+      }, [focusTick, ready])
+
+      React.useEffect(() => {
+        setActive(0)
+        setNotice('')
+        if (pendingJumpRef.current) {
+          pendingJumpRef.current = false
+          const first = results[0]
+          if (first !== undefined) jump(first)
+        }
+      }, [settledQuery])
+
+      React.useLayoutEffect(() => {
+        const update = () => {
+          if (!anchorEl) return
+          const rect = anchorEl.getBoundingClientRect()
+          const width = Math.min(PANEL_WIDTH, Math.max(240, window.innerWidth - 24))
+          const right = Math.min(window.innerWidth - 12, Math.max(12, window.innerWidth - rect.right))
+          const top = Math.max(8, Math.min(rect.bottom + 8, window.innerHeight - 240))
+          const maxHeight = Math.max(200, Math.min(520, Math.round(window.innerHeight * 0.6), window.innerHeight - top - 16))
+          setPosition({ top, right, width, maxHeight })
+        }
+        update()
+        window.addEventListener('resize', update)
+        window.addEventListener('scroll', update, true)
+        return () => {
+          window.removeEventListener('resize', update)
+          window.removeEventListener('scroll', update, true)
+        }
+      }, [anchorEl])
+
+      React.useEffect(() => {
+        const onPointerDown = event => {
+          const panel = panelRef.current
+          if (panel !== null && panel.contains(event.target)) return
+          if (anchorEl && anchorEl.contains(event.target)) return
+          onClose()
+        }
+        document.addEventListener('mousedown', onPointerDown, true)
+        return () => document.removeEventListener('mousedown', onPointerDown, true)
+      }, [anchorEl, onClose])
+
+      React.useEffect(() => {
+        const onKeyDown = event => {
+          const panel = panelRef.current
+          if (panel === null || panel.contains(event.target)) return
+          const active = document.activeElement
+          if (active !== null && active !== document.body && active !== panel) return
+          if (keyHandlerRef.current !== null) keyHandlerRef.current(event)
+        }
+        document.addEventListener('keydown', onKeyDown)
+        return () => document.removeEventListener('keydown', onKeyDown)
+      }, [])
+
+      React.useEffect(() => {
+        if (listRef.current === null) return
+        const row = listRef.current.querySelector('[data-active="true"]')
+        if (row !== null) row.scrollIntoView({ block: 'nearest' })
+      }, [activeIndex, results])
+
+      const isVisible = element => {
+        if (element === null) return false
+        if (element.closest('[hidden]') !== null || element.closest('[inert]') !== null) return false
+        if (element.getClientRects().length === 0) return false
+        const style = window.getComputedStyle(element)
+        return style.display !== 'none' && style.visibility !== 'hidden'
+      }
+
+      // Chat keeps folded process content mounted with hidden="until-found" and
+      // reveals it on the browser-find `beforematch` event; reuse that contract.
+      const revealHiddenAt = element => {
+        const hidden = element.closest('[hidden]')
+        if (hidden === null) return false
+        try {
+          hidden.dispatchEvent(new Event('beforematch'))
+          return true
+        } catch {
+          return false
+        }
+      }
+
+      const scrollAndFlash = element => {
+        element.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        try {
+          element.animate([
+            { boxShadow: '0 0 0 2px var(--dsw-alias-brand-primary)' },
+            { boxShadow: '0 0 0 2px transparent' },
+          ], { duration: 1400, easing: 'ease-out' })
+        } catch {
+          // Older browsers may lack the Web Animations API; scrolling still works.
+        }
+      }
+
+      const jump = result => {
+        setNotice('')
+        const root = searchScrollRoot(sessionId)
+        const find = () => root === null
+          ? null
+          : root.querySelector(`[data-chat-node-key="${attributeEscape(result.key)}"]`)
+        const attempt = tries => {
+          const element = find()
+          if (element === null) {
+            if (tries > 0) {
+              setTimeout(() => attempt(tries - 1), 70)
+              return
+            }
+            setNotice(t('panel.notVisible'))
+            return
+          }
+          if (isVisible(element)) {
+            scrollAndFlash(element)
+            if (results.length > 1) setActive((activeIndex + 1) % results.length)
+            return
+          }
+          if (!revealHiddenAt(element) || tries <= 0) {
+            setNotice(t('panel.notVisible'))
+            return
+          }
+          setTimeout(() => attempt(tries - 1), 100)
+        }
+        attempt(4)
+      }
+
+      const switchFilter = step => {
+        const current = Math.max(0, FILTERS.indexOf(filter))
+        onFilterChange(FILTERS[(current + step + FILTERS.length) % FILTERS.length])
+        setActive(0)
+        setNotice('')
+      }
+
+      const onPanelKeyDown = event => {
+        if (event.isComposing || event.keyCode === 229) return
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          onClose()
+          return
+        }
+        // Enter before the debounce settles must not be swallowed: settle, then jump.
+        if (query !== settledQuery) {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            pendingJumpRef.current = true
+            setSettledQuery(query)
+          } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            setSettledQuery(query)
+          } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            if (event.shiftKey) return
+            event.preventDefault()
+            setSettledQuery(query)
+            switchFilter(event.key === 'ArrowRight' ? 1 : -1)
+          }
+          // Printable keys keep native insertion; the debounce settles on its own.
+          return
+        }
+        if (event.key === 'ArrowDown') {
+          event.preventDefault()
+          if (results.length > 0) setActive((activeIndex + 1) % results.length)
+        } else if (event.key === 'ArrowUp') {
+          event.preventDefault()
+          if (results.length > 0) setActive((activeIndex - 1 + results.length) % results.length)
+        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          // Left/right always switch the type filter; Shift+arrows keep native text selection.
+          if (event.shiftKey) return
+          event.preventDefault()
+          switchFilter(event.key === 'ArrowRight' ? 1 : -1)
+        } else if (event.key === 'Enter') {
+          event.preventDefault()
+          const result = results[activeIndex]
+          if (result !== undefined) jump(result)
+        }
+      }
+      keyHandlerRef.current = onPanelKeyDown
+
+      const list = results.length > 0
+        ? h('div', {
+          ref: listRef,
+          id: listId,
+          className: 'dsh-conv-search__list',
+          role: 'listbox',
+          'aria-label': t('panel.placeholder'),
+        },
+          results.map((result, index) => h('div', {
+            key: `${result.key}:${result.index}`,
+            id: itemId(index),
+            role: 'option',
+            'aria-selected': index === activeIndex,
+            'data-active': index === activeIndex ? 'true' : undefined,
+            className: `dsh-conv-search__row${index === activeIndex ? ' is-active' : ''}`,
+            onMouseDown: event => event.preventDefault(),
+            onMouseEnter: () => setActive(index),
+            onClick: () => jump(result),
+          },
+          h('div', { className: 'dsh-conv-search__meta' },
+            h('span', { className: 'dsh-conv-search__role' }, roleLabel(t, result.kind)),
+            result.turn === undefined ? null : h('span', { className: 'dsh-conv-search__chip' }, t('turn.label', { turn: result.turn })),
+            result.time === undefined ? null : h('span', { className: 'dsh-conv-search__time' }, formatTime(result.time)),
+            result.shown ? null : h('span', { className: 'dsh-conv-search__chip dsh-conv-search__chip--muted' }, t('panel.notShown')),
+          ),
+          h('div', { className: 'dsh-conv-search__snippet' },
+            result.before,
+            result.match.length === 0 ? null : h('mark', { className: 'dsh-conv-search__mark' }, result.match),
+            result.after,
+          ))))
+        : h('div', { className: 'dsh-conv-search__empty' },
+          hasQuery ? (filter === 'all' ? t('panel.empty') : t('panel.emptyFiltered')) : t('panel.idle'))
+
+      const footNote = notice.length > 0
+        ? notice
+        : search.truncated > 0 && hasQuery
+          ? t('panel.truncated', { count: search.truncated })
+          : t('panel.scope')
+
+      return createPortal(h('div', {
+        ref: panelRef,
+        className: 'dsh-conv-search__panel',
+        role: 'dialog',
+        'aria-label': t('button.label'),
+        'data-dsh-keyword-search': 'panel',
+        onKeyDown: event => { if (!event.defaultPrevented) onPanelKeyDown(event) },
+        style: position === null
+          ? { visibility: 'hidden', top: 0, right: 12, width: PANEL_WIDTH }
+          : { top: position.top, right: position.right, width: position.width, maxHeight: position.maxHeight },
+      },
+      h('div', { className: 'dsh-conv-search__head' },
+        h('span', { className: 'dsh-conv-search__head-icon' }, h(SearchIcon)),
+        h('input', {
+          ref: inputRef,
+          className: 'dsh-conv-search__input',
+          type: 'text',
+          value: query,
+          placeholder: t('panel.placeholder'),
+          'aria-label': t('panel.placeholder'),
+          role: 'combobox',
+          'aria-expanded': true,
+          'aria-controls': results.length > 0 ? listId : undefined,
+          'aria-autocomplete': 'list',
+          'aria-activedescendant': results.length > 0 ? itemId(activeIndex) : undefined,
+          autoComplete: 'off',
+          spellCheck: false,
+          onChange: event => onQueryChange(event.target.value),
+          onKeyDown: onPanelKeyDown,
+        }),
+        h('span', { className: 'dsh-conv-search__count', 'aria-live': 'polite' }, countText),
+        h('button', {
+          type: 'button',
+          className: 'dsh-conv-search__close',
+          title: t('button.close'),
+          'aria-label': t('button.close'),
+          onClick: onClose,
+        }, h(CloseIcon)),
+      ),
+      h('div', {
+        className: 'dsh-conv-search__filters',
+        role: 'group',
+        'aria-label': t('filter.label'),
+      },
+        FILTERS.map(id => h('button', {
+          key: id,
+          type: 'button',
+          className: `dsh-conv-search__filter${filter === id ? ' is-active' : ''}`,
+          'aria-pressed': filter === id,
+          onMouseDown: event => event.preventDefault(),
+          onClick: () => {
+            onFilterChange(id)
+            setActive(0)
+            setNotice('')
+          },
+        }, t(`filter.${id}`)))),
+      list,
+      h('div', { className: 'dsh-conv-search__foot' },
+        h('span', {
+          className: notice.length > 0 || (search.truncated > 0 && hasQuery) ? 'dsh-conv-search__foot-note' : undefined,
+          'aria-live': 'polite',
+        }, footNote),
+        h('span', null, t('panel.hint')),
+      )), document.body)
+    }
+
+    function ConversationSearch(props) {
+      const { useChat, sessionId, translate: t } = props
+      const [open, setOpen] = React.useState(false)
+      const [query, setQuery] = React.useState('')
+      const [filter, setFilter] = React.useState('all')
+      const [focusTick, setFocusTick] = React.useState(0)
+      const buttonRef = React.useRef(null)
+      const close = React.useCallback(() => {
+        setOpen(false)
+        if (buttonRef.current !== null) buttonRef.current.focus()
+      }, [])
+
+      React.useEffect(() => {
+        const onKeyDown = event => {
+          if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return
+          if (event.code !== 'KeyF' || event.repeat) return
+          event.preventDefault()
+          setOpen(true)
+          setFocusTick(value => value + 1)
+        }
+        window.addEventListener('keydown', onKeyDown, true)
+        return () => window.removeEventListener('keydown', onKeyDown, true)
+      }, [])
+
+      return h(React.Fragment, null,
+        h('style', { 'data-plugin-css': 'keyword-search' }, CSS),
+        h('button', {
+          ref: buttonRef,
+          type: 'button',
+          className: 'dsh-conv-search__trigger',
+          'data-dsh-keyword-search': 'trigger',
+          title: `${t('button.label')} (${t('button.shortcut')})`,
+          'aria-label': t('button.label'),
+          'aria-expanded': open,
+          'aria-haspopup': 'dialog',
+          onClick: () => {
+            const next = !open
+            setOpen(next)
+            if (next) setFocusTick(value => value + 1)
+          },
+        }, h(SearchIcon)),
+        open ? h(SearchPanel, {
+          useChat,
+          sessionId,
+          translate: t,
+          anchorEl: buttonRef.current,
+          onClose: close,
+          query,
+          onQueryChange: setQuery,
+          filter,
+          onFilterChange: setFilter,
+          focusTick,
+        }) : null,
+      )
+    }
+
+    function useLocaleRevision(locale) {
+      return React.useSyncExternalStore(
+        React.useCallback(onChange => locale.subscribe(onChange), [locale]),
+        () => locale.getSnapshot(),
+        () => locale.getSnapshot(),
+      )
+    }
+
+    return {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        ctx.effect(() => ctx.locale.register(NS, 'en', EN), 'keyword-search: en dictionary')
+        ctx.effect(() => ctx.locale.register(NS, 'zh', ZH), 'keyword-search: zh dictionary')
+        const translate = ctx.locale.bind(NS)
+        function Entry(props) {
+          useLocaleRevision(ctx.locale)
+          return h(ConversationSearch, { ...props, translate })
+        }
+        ctx.slots.inject(SLOT, () => ctx.slots.register({
+          name: SLOT,
+          id: 'keyword-search',
+          order: ORDER,
+        }, Entry))
+      },
+    }
+  },
+})
