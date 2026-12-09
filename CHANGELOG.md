@@ -5,6 +5,7 @@
 - Add a **workspace-wide search scope**: the panel can search every session in the workspace through the Host's full-text index, one best match per session, and opens the target session when a result is clicked.
 - Cross-session landing: after opening the target session, scroll to the first visible message that contains the query.
 - Scope switch (This chat / All sessions) in the panel; the search scope persists while the panel is closed and reopened.
+- Harden the panel: session titles are read without an extra render hook, and a panel error no longer removes the header trigger (it shows a retry notice instead).
 - Locale, README and metadata updated for the new scope.
 
 ## 1.0.0

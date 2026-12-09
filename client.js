@@ -48,6 +48,7 @@ window.__ModuleLoader__.load({
       'panel.truncated': '{count} very long entries searched only up to 200k characters',
       'panel.notVisible': 'This match is not visible right now — expand the folded section, then try again',
       'panel.notShown': 'Not shown',
+      'panel.failed': 'Search panel failed to load. Click the search button to retry.',
       'role.user': 'You',
       'role.assistant': 'Assistant',
       'role.tool': 'Tool',
@@ -97,6 +98,7 @@ window.__ModuleLoader__.load({
       'panel.truncated': '{count} 条超长内容只搜索了前 20 万字符',
       'panel.notVisible': '该匹配当前不可见（可能已折叠或未加载），请展开后重试',
       'panel.notShown': '未显示',
+      'panel.failed': '搜索面板加载失败，点击搜索按钮重试。',
       'role.user': '你',
       'role.assistant': '助手',
       'role.tool': '工具',
@@ -428,6 +430,19 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Read one session title without a render-time hook; empty when unavailable. */
+    function sessionTitle(sessions, sessionId) {
+      try {
+        const list = sessions && sessions.list
+        if (list === undefined || list === null || typeof list.getSnapshot !== 'function') return ''
+        const snapshot = list.getSnapshot()
+        const entry = snapshot && snapshot.byId ? snapshot.byId[sessionId] : undefined
+        return entry && typeof entry.title === 'string' ? entry.title : ''
+      } catch {
+        return ''
+      }
+    }
+
     /**
      * Best-effort in-session landing for a cross-session hit: scroll the first
      * visible chat row whose rendered text contains the query, then flash it.
@@ -462,14 +477,13 @@ window.__ModuleLoader__.load({
 
     function SearchPanel(props) {
       const {
-        useChat, useSessions, sessionId, translate: t, anchorEl, onClose, query, onQueryChange,
+        useChat, sessionId, translate: t, anchorEl, onClose, query, onQueryChange,
         filter, onFilterChange, focusTick, scope, onScopeChange, sessions, uiWorkspace,
       } = props
       const order = useChat(snapshot => snapshot.order)
       // Finalized message content arrives through legacy.nodes; it is the re-search signal for settled text.
       const legacyNodes = useChat(snapshot => snapshot.legacy.nodes)
       const store = useChat(snapshot => snapshot.nodes)
-      const sessionList = useSessions(snapshot => snapshot.items)
       const [settledQuery, setSettledQuery] = React.useState(query)
       const [active, setActive] = React.useState(0)
       const [position, setPosition] = React.useState(null)
@@ -492,7 +506,7 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (scope !== 'workspace') return undefined
         const text = settledQuery.trim()
-        if (text.length === 0 || sessions === undefined || sessions === null) {
+        if (text.length === 0 || sessions === undefined || sessions === null || typeof sessions.search !== 'function') {
           setRemote({ status: 'idle', query: '', items: [], hasMore: false, error: '' })
           return undefined
         }
@@ -539,21 +553,14 @@ window.__ModuleLoader__.load({
       const ready = position !== null
       const remoteQuery = settledQuery.trim()
       const remoteFresh = remote.query === remoteQuery
-      const titleById = React.useMemo(() => {
-        const map = new Map()
-        for (const entry of sessionList) {
-          map.set(entry.sessionId, typeof entry.title === 'string' ? entry.title : '')
-        }
-        return map
-      }, [sessionList])
       const workspaceRows = React.useMemo(() => {
         if (scope !== 'workspace') return []
         return remote.items.map(item => ({
           sessionId: item.sessionId,
-          title: titleById.get(item.sessionId) || '',
+          title: sessionTitle(sessions, item.sessionId),
           snippet: typeof item.snippet === 'string' ? item.snippet : '',
         }))
-      }, [scope, remote.items, titleById])
+      }, [scope, remote.items, sessions])
       const rows = scope === 'workspace' ? workspaceRows : results
       const activeIndex = rows.length === 0 ? 0 : Math.min(active, rows.length - 1)
       const countText = !hasQuery
@@ -953,8 +960,45 @@ window.__ModuleLoader__.load({
       )), document.body)
     }
 
+    /** Keep the header trigger alive when the panel itself fails to render. */
+    class PanelBoundary extends React.Component {
+      constructor(props) {
+        super(props)
+        this.state = { failed: false }
+      }
+
+      static getDerivedStateFromError() {
+        return { failed: true }
+      }
+
+      componentDidCatch(error) {
+        try {
+          console.error('dsh-conv-search: search panel failed', error)
+        } catch {
+          // Logging must never escalate the failure.
+        }
+      }
+
+      render() {
+        if (!this.state.failed) return this.props.children
+        return createPortal(h('div', {
+          className: 'dsh-conv-search__panel',
+          role: 'alert',
+          style: {
+            top: 56,
+            right: 12,
+            width: 320,
+            padding: '12px 14px',
+            color: 'var(--dsw-alias-state-error-primary)',
+            fontSize: 13,
+            maxHeight: 'none',
+          },
+        }, this.props.label), document.body)
+      }
+    }
+
     function ConversationSearch(props) {
-      const { useChat, useSessions, sessionId, translate: t, sessions, uiWorkspace } = props
+      const { useChat, sessionId, translate: t, sessions, uiWorkspace } = props
       const [open, setOpen] = React.useState(false)
       const [query, setQuery] = React.useState('')
       const [filter, setFilter] = React.useState('all')
@@ -1010,9 +1054,8 @@ window.__ModuleLoader__.load({
             if (next) setFocusTick(value => value + 1)
           },
         }, h(SearchIcon)),
-        open ? h(SearchPanel, {
+        open ? h(PanelBoundary, { label: t('panel.failed') }, h(SearchPanel, {
           useChat,
-          useSessions,
           sessionId,
           translate: t,
           anchorEl: buttonRef.current,
@@ -1026,7 +1069,7 @@ window.__ModuleLoader__.load({
           sessions,
           uiWorkspace,
           focusTick,
-        }) : null,
+        })) : null,
       )
     }
 
