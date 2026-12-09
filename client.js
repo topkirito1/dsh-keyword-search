@@ -13,6 +13,7 @@ window.__ModuleLoader__.load({
     const NODE_LIMIT = 30
     const TEXT_LIMIT = 200000
     const PANEL_WIDTH = 460
+    const WORKSPACE_SEARCH_PATH = '/plugins/keyword-search/search'
 
     const EN = {
       'button.label': 'Search conversation',
@@ -430,18 +431,6 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Read one session title without a render-time hook; empty when unavailable. */
-    function sessionTitle(sessions, sessionId) {
-      try {
-        const list = sessions && sessions.list
-        if (list === undefined || list === null || typeof list.getSnapshot !== 'function') return ''
-        const snapshot = list.getSnapshot()
-        const entry = snapshot && snapshot.byId ? snapshot.byId[sessionId] : undefined
-        return entry && typeof entry.title === 'string' ? entry.title : ''
-      } catch {
-        return ''
-      }
-    }
 
     /**
      * Best-effort in-session landing for a cross-session hit: scroll the first
@@ -478,7 +467,7 @@ window.__ModuleLoader__.load({
     function SearchPanel(props) {
       const {
         useChat, sessionId, translate: t, anchorEl, onClose, query, onQueryChange,
-        filter, onFilterChange, focusTick, scope, onScopeChange, sessions, uiWorkspace,
+        filter, onFilterChange, focusTick, scope, onScopeChange, uiWorkspace,
       } = props
       const order = useChat(snapshot => snapshot.order)
       // Finalized message content arrives through legacy.nodes; it is the re-search signal for settled text.
@@ -506,31 +495,37 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         if (scope !== 'workspace') return undefined
         const text = settledQuery.trim()
-        if (text.length === 0 || sessions === undefined || sessions === null || typeof sessions.search !== 'function') {
+        if (text.length === 0) {
           setRemote({ status: 'idle', query: '', items: [], hasMore: false, error: '' })
           return undefined
         }
         const controller = new AbortController()
         setRemote({ status: 'loading', query: text, items: [], hasMore: false, error: '' })
-        sessions.search(text, controller.signal).then(result => {
+        fetch(`${WORKSPACE_SEARCH_PATH}?q=${encodeURIComponent(text)}&limit=30`, {
+          signal: controller.signal,
+          credentials: 'same-origin',
+          headers: { accept: 'application/json' },
+        }).then(response => {
+          if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          return response.json()
+        }).then(data => {
           if (controller.signal.aborted) return
-          if (result.ok) {
-            setRemote({
-              status: 'ready',
-              query: text,
-              items: Array.isArray(result.value.items) ? [...result.value.items] : [],
-              hasMore: result.value.hasMore === true,
-              error: '',
-            })
-          } else {
-            setRemote({
-              status: 'error',
-              query: text,
-              items: [],
-              hasMore: false,
-              error: result.error && typeof result.error.message === 'string' ? result.error.message : '',
-            })
-          }
+          const items = Array.isArray(data && data.items)
+            ? data.items
+              .filter(row => row && typeof row.sessionId === 'string')
+              .map(row => ({
+                sessionId: row.sessionId,
+                title: typeof row.title === 'string' ? row.title : '',
+                snippet: typeof row.snippet === 'string' ? row.snippet : '',
+              }))
+            : []
+          setRemote({
+            status: 'ready',
+            query: text,
+            items,
+            hasMore: data !== null && data !== undefined && data.hasMore === true,
+            error: '',
+          })
         }).catch(error => {
           if (controller.signal.aborted) return
           setRemote({
@@ -542,7 +537,7 @@ window.__ModuleLoader__.load({
           })
         })
         return () => controller.abort()
-      }, [scope, settledQuery, sessions])
+      }, [scope, settledQuery])
 
       const search = React.useMemo(
         () => collectMatches(store, order, settledQuery, filter),
@@ -557,10 +552,10 @@ window.__ModuleLoader__.load({
         if (scope !== 'workspace') return []
         return remote.items.map(item => ({
           sessionId: item.sessionId,
-          title: sessionTitle(sessions, item.sessionId),
-          snippet: typeof item.snippet === 'string' ? item.snippet : '',
+          title: item.title,
+          snippet: item.snippet,
         }))
-      }, [scope, remote.items, sessions])
+      }, [scope, remote.items])
       const rows = scope === 'workspace' ? workspaceRows : results
       const activeIndex = rows.length === 0 ? 0 : Math.min(active, rows.length - 1)
       const countText = !hasQuery
@@ -998,7 +993,7 @@ window.__ModuleLoader__.load({
     }
 
     function ConversationSearch(props) {
-      const { useChat, sessionId, translate: t, sessions, uiWorkspace } = props
+      const { useChat, sessionId, translate: t, uiWorkspace } = props
       const [open, setOpen] = React.useState(false)
       const [query, setQuery] = React.useState('')
       const [filter, setFilter] = React.useState('all')
@@ -1066,7 +1061,6 @@ window.__ModuleLoader__.load({
           onFilterChange: setFilter,
           scope,
           onScopeChange: setScope,
-          sessions,
           uiWorkspace,
           focusTick,
         })) : null,
@@ -1082,7 +1076,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale', 'sessions', 'uiWorkspace'],
+      inject: ['slots', 'locale', 'uiWorkspace'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, 'en', EN), 'keyword-search: en dictionary')
         ctx.effect(() => ctx.locale.register(NS, 'zh', ZH), 'keyword-search: zh dictionary')
@@ -1092,7 +1086,6 @@ window.__ModuleLoader__.load({
           return h(ConversationSearch, {
             ...props,
             translate,
-            sessions: ctx.sessions,
             uiWorkspace: ctx.uiWorkspace,
           })
         }

@@ -1,11 +1,17 @@
 # Changelog
 
+## 1.2.0
+
+- Workspace search now runs a **literal substring scan on the Host** (`sessionQuery.filterEvents`) through a same-origin endpoint, instead of the FTS token index. Chinese phrases without word separators — `安装dsh-market` inside `帮我安装插件dsh-market` — now match.
+- The scan covers visible user/assistant messages (reasoning included) and tool results, newest session first, with a 4-second budget; one best match per session.
+- New Host half (`index.js`) registers `GET /plugins/keyword-search/search`; the client half calls it with the page's own session cookie.
+- The header trigger survives a failing panel (error boundary), and session titles no longer depend on a render-time slot hook.
+
 ## 1.1.0
 
 - Add a **workspace-wide search scope**: the panel can search every session in the workspace through the Host's full-text index, one best match per session, and opens the target session when a result is clicked.
 - Cross-session landing: after opening the target session, scroll to the first visible message that contains the query.
 - Scope switch (This chat / All sessions) in the panel; the search scope persists while the panel is closed and reopened.
-- Harden the panel: session titles are read without an extra render hook, and a panel error no longer removes the header trigger (it shows a retry notice instead).
 - Locale, README and metadata updated for the new scope.
 
 ## 1.0.0
