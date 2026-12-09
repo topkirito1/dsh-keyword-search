@@ -18,6 +18,18 @@ window.__ModuleLoader__.load({
       'button.label': 'Search conversation',
       'button.close': 'Close search',
       'button.shortcut': 'Ctrl+F',
+      'scope.label': 'Search scope',
+      'scope.current': 'This chat',
+      'scope.workspace': 'All sessions',
+      'workspace.count': '{count} sessions',
+      'workspace.countMore': '{count}+ sessions',
+      'workspace.searching': 'Searching all sessions…',
+      'workspace.empty': 'No matches in other sessions',
+      'workspace.error': 'Workspace search failed',
+      'workspace.note': 'One best match per session; click a row to open that session',
+      'workspace.open': 'Open',
+      'workspace.untitled': 'Untitled session',
+      'workspace.filterHint': 'Type filters apply to this chat only',
       'filter.label': 'Type',
       'filter.all': 'All',
       'filter.user': 'You',
@@ -55,6 +67,18 @@ window.__ModuleLoader__.load({
       'button.label': '搜索对话',
       'button.close': '关闭搜索',
       'button.shortcut': 'Ctrl+F',
+      'scope.label': '搜索范围',
+      'scope.current': '当前对话',
+      'scope.workspace': '全部会话',
+      'workspace.count': '{count} 个会话',
+      'workspace.countMore': '{count}+ 个会话',
+      'workspace.searching': '正在搜索全部会话…',
+      'workspace.empty': '其他会话中没有匹配',
+      'workspace.error': '全量搜索失败',
+      'workspace.note': '每个会话显示最匹配的一处；点击打开该会话',
+      'workspace.open': '打开',
+      'workspace.untitled': '未命名会话',
+      'workspace.filterHint': '类型筛选仅用于当前对话',
       'filter.label': '类型',
       'filter.all': '全部',
       'filter.user': '你',
@@ -104,6 +128,9 @@ window.__ModuleLoader__.load({
 .dsh-conv-search__filter{flex:none;height:24px;padding:0 9px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}
 .dsh-conv-search__filter:hover{background:var(--dsw-alias-bg-layer-2)}
 .dsh-conv-search__filter.is-active{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l1);color:var(--dsw-alias-label-primary);font-weight:600}
+.dsh-conv-search__sep{flex:none;width:1px;height:16px;margin:0 4px;background:var(--dsw-alias-border-l1)}
+.dsh-conv-search__title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-secondary);font-size:12px}
+.dsh-conv-search__scopenote{flex:none;color:var(--dsw-alias-label-secondary);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
 .dsh-conv-search__list{flex:1;overflow-y:auto;padding:6px}
 .dsh-conv-search__row{display:flex;flex-direction:column;gap:3px;padding:7px 9px;border:1px solid transparent;border-radius:8px;cursor:pointer}
 .dsh-conv-search__row.is-active{background:var(--dsw-alias-bg-layer-2);border-color:var(--dsw-alias-border-l1)}
@@ -121,6 +148,8 @@ window.__ModuleLoader__.load({
 
     const SKIP_KINDS = new Set(['system-prompt', 'turn-tail', 'turn-process', 'command-input'])
     let panelSeq = 0
+    /** Cross-session result waiting for its target session to mount. */
+    let pendingWorkspaceTarget = null
 
     function pushString(parts, value) {
       if (typeof value === 'string' && value.length > 0) parts.push(value)
@@ -387,6 +416,36 @@ window.__ModuleLoader__.load({
       return document.querySelector('[data-conversation-scroll]')
     }
 
+    function scrollAndFlashElement(element) {
+      element.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      try {
+        element.animate([
+          { boxShadow: '0 0 0 2px var(--dsw-alias-brand-primary)' },
+          { boxShadow: '0 0 0 2px transparent' },
+        ], { duration: 1400, easing: 'ease-out' })
+      } catch {
+        // Older browsers may lack the Web Animations API; scrolling still works.
+      }
+    }
+
+    /**
+     * Best-effort in-session landing for a cross-session hit: scroll the first
+     * visible chat row whose rendered text contains the query, then flash it.
+     */
+    function revealMatchInConversation(sessionId, needle) {
+      const text = typeof needle === 'string' ? needle.trim() : ''
+      if (text.length === 0) return
+      const root = searchScrollRoot(sessionId)
+      if (root === null) return
+      const lower = text.toLowerCase()
+      for (const row of root.querySelectorAll('[data-chat-node-key]')) {
+        if (row.closest('[hidden]') !== null || row.getClientRects().length === 0) continue
+        if ((row.textContent || '').toLowerCase().indexOf(lower) === -1) continue
+        scrollAndFlashElement(row)
+        return
+      }
+    }
+
     function SearchIcon(props) {
       const size = props && props.size ? props.size : 16
       return h('svg', {
@@ -402,15 +461,20 @@ window.__ModuleLoader__.load({
     }
 
     function SearchPanel(props) {
-      const { useChat, sessionId, translate: t, anchorEl, onClose, query, onQueryChange, filter, onFilterChange, focusTick } = props
+      const {
+        useChat, useSessions, sessionId, translate: t, anchorEl, onClose, query, onQueryChange,
+        filter, onFilterChange, focusTick, scope, onScopeChange, sessions, uiWorkspace,
+      } = props
       const order = useChat(snapshot => snapshot.order)
       // Finalized message content arrives through legacy.nodes; it is the re-search signal for settled text.
       const legacyNodes = useChat(snapshot => snapshot.legacy.nodes)
       const store = useChat(snapshot => snapshot.nodes)
+      const sessionList = useSessions(snapshot => snapshot.items)
       const [settledQuery, setSettledQuery] = React.useState(query)
       const [active, setActive] = React.useState(0)
       const [position, setPosition] = React.useState(null)
       const [notice, setNotice] = React.useState('')
+      const [remote, setRemote] = React.useState({ status: 'idle', query: '', items: [], hasMore: false, error: '' })
       const pendingJumpRef = React.useRef(false)
       const inputRef = React.useRef(null)
       const panelRef = React.useRef(null)
@@ -425,19 +489,88 @@ window.__ModuleLoader__.load({
         return () => clearTimeout(timer)
       }, [query])
 
+      React.useEffect(() => {
+        if (scope !== 'workspace') return undefined
+        const text = settledQuery.trim()
+        if (text.length === 0 || sessions === undefined || sessions === null) {
+          setRemote({ status: 'idle', query: '', items: [], hasMore: false, error: '' })
+          return undefined
+        }
+        const controller = new AbortController()
+        setRemote({ status: 'loading', query: text, items: [], hasMore: false, error: '' })
+        sessions.search(text, controller.signal).then(result => {
+          if (controller.signal.aborted) return
+          if (result.ok) {
+            setRemote({
+              status: 'ready',
+              query: text,
+              items: Array.isArray(result.value.items) ? [...result.value.items] : [],
+              hasMore: result.value.hasMore === true,
+              error: '',
+            })
+          } else {
+            setRemote({
+              status: 'error',
+              query: text,
+              items: [],
+              hasMore: false,
+              error: result.error && typeof result.error.message === 'string' ? result.error.message : '',
+            })
+          }
+        }).catch(error => {
+          if (controller.signal.aborted) return
+          setRemote({
+            status: 'error',
+            query: text,
+            items: [],
+            hasMore: false,
+            error: error && error.message ? String(error.message) : '',
+          })
+        })
+        return () => controller.abort()
+      }, [scope, settledQuery, sessions])
+
       const search = React.useMemo(
         () => collectMatches(store, order, settledQuery, filter),
         [store, order, legacyNodes, settledQuery, filter],
       )
       const results = search.matches
-      const activeIndex = results.length === 0 ? 0 : Math.min(active, results.length - 1)
       const hasQuery = settledQuery.trim().length > 0
       const ready = position !== null
-      const countText = !hasQuery || search.total === 0
+      const remoteQuery = settledQuery.trim()
+      const remoteFresh = remote.query === remoteQuery
+      const titleById = React.useMemo(() => {
+        const map = new Map()
+        for (const entry of sessionList) {
+          map.set(entry.sessionId, typeof entry.title === 'string' ? entry.title : '')
+        }
+        return map
+      }, [sessionList])
+      const workspaceRows = React.useMemo(() => {
+        if (scope !== 'workspace') return []
+        return remote.items.map(item => ({
+          sessionId: item.sessionId,
+          title: titleById.get(item.sessionId) || '',
+          snippet: typeof item.snippet === 'string' ? item.snippet : '',
+        }))
+      }, [scope, remote.items, titleById])
+      const rows = scope === 'workspace' ? workspaceRows : results
+      const activeIndex = rows.length === 0 ? 0 : Math.min(active, rows.length - 1)
+      const countText = !hasQuery
         ? ''
-        : search.total > results.length
-          ? t('panel.capped', { shown: results.length, count: search.total })
-          : t('panel.count', { count: search.total })
+        : scope === 'workspace'
+          ? remote.status === 'loading' || !remoteFresh
+            ? t('workspace.searching')
+            : remote.status === 'ready' && workspaceRows.length > 0
+              ? remote.hasMore
+                ? t('workspace.countMore', { count: workspaceRows.length })
+                : t('workspace.count', { count: workspaceRows.length })
+              : ''
+          : search.total === 0
+            ? ''
+            : search.total > results.length
+              ? t('panel.capped', { shown: results.length, count: search.total })
+              : t('panel.count', { count: search.total })
 
       React.useEffect(() => {
         const timer = setTimeout(() => {
@@ -452,10 +585,17 @@ window.__ModuleLoader__.load({
         setNotice('')
         if (pendingJumpRef.current) {
           pendingJumpRef.current = false
-          const first = results[0]
-          if (first !== undefined) jump(first)
+          if (scope === 'current') {
+            const first = results[0]
+            if (first !== undefined) jump(first)
+          }
         }
       }, [settledQuery])
+
+      React.useEffect(() => {
+        setActive(0)
+        setNotice('')
+      }, [scope])
 
       React.useLayoutEffect(() => {
         const update = () => {
@@ -503,7 +643,7 @@ window.__ModuleLoader__.load({
         if (listRef.current === null) return
         const row = listRef.current.querySelector('[data-active="true"]')
         if (row !== null) row.scrollIntoView({ block: 'nearest' })
-      }, [activeIndex, results])
+      }, [activeIndex, rows])
 
       const isVisible = element => {
         if (element === null) return false
@@ -526,18 +666,6 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const scrollAndFlash = element => {
-        element.scrollIntoView({ block: 'center', behavior: 'smooth' })
-        try {
-          element.animate([
-            { boxShadow: '0 0 0 2px var(--dsw-alias-brand-primary)' },
-            { boxShadow: '0 0 0 2px transparent' },
-          ], { duration: 1400, easing: 'ease-out' })
-        } catch {
-          // Older browsers may lack the Web Animations API; scrolling still works.
-        }
-      }
-
       const jump = result => {
         setNotice('')
         const root = searchScrollRoot(sessionId)
@@ -555,7 +683,7 @@ window.__ModuleLoader__.load({
             return
           }
           if (isVisible(element)) {
-            scrollAndFlash(element)
+            scrollAndFlashElement(element)
             if (results.length > 1) setActive((activeIndex + 1) % results.length)
             return
           }
@@ -575,6 +703,32 @@ window.__ModuleLoader__.load({
         setNotice('')
       }
 
+      const openWorkspaceRow = row => {
+        if (row === undefined) return
+        const needle = settledQuery.trim()
+        if (row.sessionId === sessionId) {
+          onClose()
+          setTimeout(() => revealMatchInConversation(sessionId, needle), 0)
+          return
+        }
+        pendingWorkspaceTarget = { sessionId: row.sessionId, needle }
+        if (uiWorkspace !== undefined && uiWorkspace !== null) uiWorkspace.openSession(row.sessionId)
+        onClose()
+      }
+
+      const highlightSnippet = (text, needle) => {
+        const source = typeof text === 'string' ? text : ''
+        const query = needle.trim()
+        if (query.length === 0) return source
+        const at = source.toLowerCase().indexOf(query.toLowerCase())
+        if (at < 0) return source
+        return [
+          source.slice(0, at),
+          h('mark', { key: 'm', className: 'dsh-conv-search__mark' }, source.slice(at, at + query.length)),
+          source.slice(at + query.length),
+        ]
+      }
+
       const onPanelKeyDown = event => {
         if (event.isComposing || event.keyCode === 229) return
         if (event.key === 'Escape') {
@@ -586,12 +740,12 @@ window.__ModuleLoader__.load({
         if (query !== settledQuery) {
           if (event.key === 'Enter') {
             event.preventDefault()
-            pendingJumpRef.current = true
+            if (scope === 'current') pendingJumpRef.current = true
             setSettledQuery(query)
           } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault()
             setSettledQuery(query)
-          } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && scope === 'current') {
             if (event.shiftKey) return
             event.preventDefault()
             setSettledQuery(query)
@@ -602,24 +756,28 @@ window.__ModuleLoader__.load({
         }
         if (event.key === 'ArrowDown') {
           event.preventDefault()
-          if (results.length > 0) setActive((activeIndex + 1) % results.length)
+          if (rows.length > 0) setActive((activeIndex + 1) % rows.length)
         } else if (event.key === 'ArrowUp') {
           event.preventDefault()
-          if (results.length > 0) setActive((activeIndex - 1 + results.length) % results.length)
-        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          if (rows.length > 0) setActive((activeIndex - 1 + rows.length) % rows.length)
+        } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && scope === 'current') {
           // Left/right always switch the type filter; Shift+arrows keep native text selection.
           if (event.shiftKey) return
           event.preventDefault()
           switchFilter(event.key === 'ArrowRight' ? 1 : -1)
         } else if (event.key === 'Enter') {
           event.preventDefault()
-          const result = results[activeIndex]
-          if (result !== undefined) jump(result)
+          if (scope === 'workspace') {
+            openWorkspaceRow(workspaceRows[activeIndex])
+          } else {
+            const result = results[activeIndex]
+            if (result !== undefined) jump(result)
+          }
         }
       }
       keyHandlerRef.current = onPanelKeyDown
 
-      const list = results.length > 0
+      const currentList = results.length > 0
         ? h('div', {
           ref: listRef,
           id: listId,
@@ -649,14 +807,59 @@ window.__ModuleLoader__.load({
             result.match.length === 0 ? null : h('mark', { className: 'dsh-conv-search__mark' }, result.match),
             result.after,
           ))))
-        : h('div', { className: 'dsh-conv-search__empty' },
-          hasQuery ? (filter === 'all' ? t('panel.empty') : t('panel.emptyFiltered')) : t('panel.idle'))
+        : null
+
+      const workspaceList = workspaceRows.length > 0
+        ? h('div', {
+          ref: listRef,
+          id: listId,
+          className: 'dsh-conv-search__list',
+          role: 'listbox',
+          'aria-label': t('scope.workspace'),
+        },
+          workspaceRows.map((row, index) => h('div', {
+            key: row.sessionId,
+            id: itemId(index),
+            role: 'option',
+            'aria-selected': index === activeIndex,
+            'data-active': index === activeIndex ? 'true' : undefined,
+            className: `dsh-conv-search__row${index === activeIndex ? ' is-active' : ''}`,
+            onMouseDown: event => event.preventDefault(),
+            onMouseEnter: () => setActive(index),
+            onClick: () => openWorkspaceRow(row),
+          },
+          h('div', { className: 'dsh-conv-search__meta' },
+            h('span', { className: 'dsh-conv-search__title' }, row.title || t('workspace.untitled')),
+            h('span', { className: 'dsh-conv-search__chip' }, t('workspace.open')),
+          ),
+          h('div', { className: 'dsh-conv-search__snippet' }, highlightSnippet(row.snippet, settledQuery)),
+          )))
+        : null
+
+      const workspaceStateText = !hasQuery
+        ? t('panel.idle')
+        : remote.status === 'loading' || !remoteFresh
+          ? t('workspace.searching')
+          : remote.status === 'error'
+            ? t('workspace.error') + (remote.error.length > 0 ? ': ' + remote.error : '')
+            : t('workspace.empty')
+
+      const list = scope === 'workspace'
+        ? (workspaceRows.length > 0
+          ? workspaceList
+          : h('div', { className: 'dsh-conv-search__empty' }, workspaceStateText))
+        : (results.length > 0
+          ? currentList
+          : h('div', { className: 'dsh-conv-search__empty' },
+            hasQuery ? (filter === 'all' ? t('panel.empty') : t('panel.emptyFiltered')) : t('panel.idle')))
 
       const footNote = notice.length > 0
         ? notice
-        : search.truncated > 0 && hasQuery
-          ? t('panel.truncated', { count: search.truncated })
-          : t('panel.scope')
+        : scope === 'workspace'
+          ? t('workspace.note')
+          : search.truncated > 0 && hasQuery
+            ? t('panel.truncated', { count: search.truncated })
+            : t('panel.scope')
 
       return createPortal(h('div', {
         ref: panelRef,
@@ -680,9 +883,9 @@ window.__ModuleLoader__.load({
           'aria-label': t('panel.placeholder'),
           role: 'combobox',
           'aria-expanded': true,
-          'aria-controls': results.length > 0 ? listId : undefined,
+          'aria-controls': rows.length > 0 ? listId : undefined,
           'aria-autocomplete': 'list',
-          'aria-activedescendant': results.length > 0 ? itemId(activeIndex) : undefined,
+          'aria-activedescendant': rows.length > 0 ? itemId(activeIndex) : undefined,
           autoComplete: 'off',
           spellCheck: false,
           onChange: event => onQueryChange(event.target.value),
@@ -700,20 +903,46 @@ window.__ModuleLoader__.load({
       h('div', {
         className: 'dsh-conv-search__filters',
         role: 'group',
-        'aria-label': t('filter.label'),
+        'aria-label': t('scope.label'),
       },
-        FILTERS.map(id => h('button', {
-          key: id,
+        h('button', {
           type: 'button',
-          className: `dsh-conv-search__filter${filter === id ? ' is-active' : ''}`,
-          'aria-pressed': filter === id,
+          className: `dsh-conv-search__filter${scope === 'current' ? ' is-active' : ''}`,
+          'aria-pressed': scope === 'current',
           onMouseDown: event => event.preventDefault(),
           onClick: () => {
-            onFilterChange(id)
+            onScopeChange('current')
             setActive(0)
             setNotice('')
           },
-        }, t(`filter.${id}`)))),
+        }, t('scope.current')),
+        h('button', {
+          type: 'button',
+          className: `dsh-conv-search__filter${scope === 'workspace' ? ' is-active' : ''}`,
+          'aria-pressed': scope === 'workspace',
+          onMouseDown: event => event.preventDefault(),
+          onClick: () => {
+            onScopeChange('workspace')
+            setActive(0)
+            setNotice('')
+          },
+        }, t('scope.workspace')),
+        h('span', { className: 'dsh-conv-search__sep', 'aria-hidden': true }),
+        scope === 'current'
+          ? FILTERS.map(id => h('button', {
+            key: id,
+            type: 'button',
+            className: `dsh-conv-search__filter${filter === id ? ' is-active' : ''}`,
+            'aria-pressed': filter === id,
+            onMouseDown: event => event.preventDefault(),
+            onClick: () => {
+              onFilterChange(id)
+              setActive(0)
+              setNotice('')
+            },
+          }, t(`filter.${id}`)))
+          : h('span', { className: 'dsh-conv-search__scopenote' }, t('workspace.filterHint')),
+      ),
       list,
       h('div', { className: 'dsh-conv-search__foot' },
         h('span', {
@@ -725,16 +954,32 @@ window.__ModuleLoader__.load({
     }
 
     function ConversationSearch(props) {
-      const { useChat, sessionId, translate: t } = props
+      const { useChat, useSessions, sessionId, translate: t, sessions, uiWorkspace } = props
       const [open, setOpen] = React.useState(false)
       const [query, setQuery] = React.useState('')
       const [filter, setFilter] = React.useState('all')
+      const [scope, setScope] = React.useState('current')
       const [focusTick, setFocusTick] = React.useState(0)
       const buttonRef = React.useRef(null)
       const close = React.useCallback(() => {
         setOpen(false)
         if (buttonRef.current !== null) buttonRef.current.focus()
       }, [])
+
+      React.useEffect(() => {
+        const pending = pendingWorkspaceTarget
+        if (pending === null || pending.sessionId !== sessionId) return undefined
+        let cancelled = false
+        const timer = setTimeout(() => {
+          if (cancelled) return
+          pendingWorkspaceTarget = null
+          revealMatchInConversation(sessionId, pending.needle)
+        }, 700)
+        return () => {
+          cancelled = true
+          clearTimeout(timer)
+        }
+      }, [sessionId])
 
       React.useEffect(() => {
         const onKeyDown = event => {
@@ -767,6 +1012,7 @@ window.__ModuleLoader__.load({
         }, h(SearchIcon)),
         open ? h(SearchPanel, {
           useChat,
+          useSessions,
           sessionId,
           translate: t,
           anchorEl: buttonRef.current,
@@ -775,6 +1021,10 @@ window.__ModuleLoader__.load({
           onQueryChange: setQuery,
           filter,
           onFilterChange: setFilter,
+          scope,
+          onScopeChange: setScope,
+          sessions,
+          uiWorkspace,
           focusTick,
         }) : null,
       )
@@ -789,14 +1039,19 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale'],
+      inject: ['slots', 'locale', 'sessions', 'uiWorkspace'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, 'en', EN), 'keyword-search: en dictionary')
         ctx.effect(() => ctx.locale.register(NS, 'zh', ZH), 'keyword-search: zh dictionary')
         const translate = ctx.locale.bind(NS)
         function Entry(props) {
           useLocaleRevision(ctx.locale)
-          return h(ConversationSearch, { ...props, translate })
+          return h(ConversationSearch, {
+            ...props,
+            translate,
+            sessions: ctx.sessions,
+            uiWorkspace: ctx.uiWorkspace,
+          })
         }
         ctx.slots.inject(SLOT, () => ctx.slots.register({
           name: SLOT,

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Keyword search",
-    "description": "Adds a search button to the conversation header and opens it with Ctrl+F. Finds every keyword match in the loaded conversation, filters by type (you / assistant / tool / context / other), jumps to a match while expanding folded content automatically, and keeps the panel open for the next hit. It reads only the loaded conversation and sends nothing elsewhere; turn it off to remove the button."
+    "title": "Conversation search",
+    "description": "Adds a search button to the conversation header and opens it with Ctrl+F. Switch between This chat and All sessions: this chat filters by type (you / assistant / tool / context / other) and jumps to a match while expanding folded content; All sessions searches every past session in the workspace and shows the best match per session, and clicking a row opens that session. The panel stays open after Enter. It reads local session data only and sends nothing elsewhere; turn it off to remove the button."
   }
 }
