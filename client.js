@@ -1058,7 +1058,7 @@ window.__ModuleLoader__.load({
       const { useChat, sessionId, translate: t, uiWorkspace } = props
       const [open, setOpen] = React.useState(false)
       const [query, setQuery] = React.useState('')
-      const [filter, setFilter] = React.useState('all')
+      const [filter, setFilter] = React.useState('assistant')
       const [scope, setScope] = React.useState('current')
       const [focusTick, setFocusTick] = React.useState(0)
       const buttonRef = React.useRef(null)

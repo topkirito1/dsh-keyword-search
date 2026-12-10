@@ -1,6 +1,8 @@
 ## 1.2.3
 
-- Workspace scan also only reports message hits whose reply text (not reasoning) contains the query; the snippet comes from that reply.
+- **This chat opens on 助手 (assistant answers) by default**: the panel starts with the assistant type filter selected, so results come from reply text. Switch to 全部 / 你 / 工具 / 上下文 to search other content explicitly.
+- Workspace scan reports **assistant replies only**: context injections, tool output and reasoning no longer surface as a session hit.
+
 
 ## 1.2.2
 

@@ -1,6 +1,6 @@
 {
   "name": "dsh-keyword-search",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "关键词搜索：在 DeepSeek Harness 内按 Ctrl+F 搜索关键字，支持当前对话与全部会话（工作区）两种范围；全部会话用 Host 字面量扫描，中文无需分词。Keyword search across the current chat and all sessions in the workspace, with Ctrl+F, type filters, and jump-to-match.",
   "type": "module",
   "license": "MIT",

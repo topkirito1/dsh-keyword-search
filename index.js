@@ -72,6 +72,9 @@ export function apply(ctx) {
       // query; a reasoning-only match must not surface as a session result.
       let chosen = null
       for (const candidate of ranked) {
+        // Workspace results are the assistant's replies only; context injections,
+        // tool output and reasoning never surface as a session hit.
+        if (candidate.type !== 'assistant/message') continue
         let source = candidate.text
         if (candidate.type.endsWith('/message')) {
           try {
