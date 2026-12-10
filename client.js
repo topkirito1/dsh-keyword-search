@@ -143,6 +143,7 @@ window.__ModuleLoader__.load({
 .dsh-conv-search__chip--muted{color:var(--dsw-alias-state-idle-primary)}
 .dsh-conv-search__time{flex:none;color:var(--dsw-alias-label-secondary);font-size:11px;font-variant-numeric:tabular-nums}
 .dsh-conv-search__snippet{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;color:var(--dsw-alias-label-primary);font-size:13px;word-break:break-word;overflow-wrap:anywhere}
+::highlight(dsh-conv-search-hit){background-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base)}
 .dsh-conv-search__mark{padding:0 1px;border-radius:3px;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 22%,transparent);color:inherit}
 .dsh-conv-search__empty{flex:1;padding:22px 16px;text-align:center;color:var(--dsw-alias-label-secondary)}
 .dsh-conv-search__foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-top:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);font-size:11px;flex:none}
@@ -208,6 +209,17 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /** Answer-only projection: reasoning and tool calls are not reply text. */
+    function pushAnswerBlocks(parts, blocks) {
+      if (!Array.isArray(blocks)) return
+      for (const block of blocks) {
+        if (block === null || typeof block !== 'object') continue
+        if (block.kind === 'text') pushString(parts, block.text)
+        else if (block.kind === 'other') pushContentBlocks(parts, [block.block])
+        else if (typeof block.text === 'string' && block.kind !== 'reasoning' && block.kind !== 'tool-call') pushString(parts, block.text)
+      }
+    }
+
     const textCache = new WeakMap()
 
     function textEntry(node) {
@@ -230,7 +242,7 @@ window.__ModuleLoader__.load({
           case 'assistant-step': {
             const finalNode = data.finalNode
             const blocks = finalNode && Array.isArray(finalNode.blocks) ? finalNode.blocks : data.blocks
-            pushAssistantBlocks(parts, blocks)
+            pushAnswerBlocks(parts, blocks)
             break
           }
           case 'tool-call':
@@ -419,6 +431,49 @@ window.__ModuleLoader__.load({
       return document.querySelector('[data-conversation-scroll]')
     }
 
+    /** Highlight every literal occurrence inside the row's rendered text. */
+    function highlightTextInElement(element, needle) {
+      const text = typeof needle === 'string' ? needle.trim() : ''
+      if (text.length === 0 || element === null) return
+      const lower = text.toLowerCase()
+      const ranges = []
+      try {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, {
+          acceptNode(node) {
+            const parent = node.parentElement
+            if (parent !== null && parent.closest('script, style, mark') !== null) return NodeFilter.FILTER_REJECT
+            return NodeFilter.FILTER_ACCEPT
+          },
+        })
+        let node = walker.nextNode()
+        while (node !== null && ranges.length < 60) {
+          const content = node.nodeValue || ''
+          const contentLower = content.toLowerCase()
+          let at = contentLower.indexOf(lower)
+          while (at !== -1 && ranges.length < 60) {
+            const range = document.createRange()
+            range.setStart(node, at)
+            range.setEnd(node, at + text.length)
+            ranges.push(range)
+            at = contentLower.indexOf(lower, at + text.length)
+          }
+          node = walker.nextNode()
+        }
+      } catch {
+        return
+      }
+      const HighlightCtor = typeof Highlight === 'function' ? Highlight : undefined
+      if (HighlightCtor === undefined || typeof CSS === 'undefined' || CSS === null || CSS.highlights === undefined) return
+      try {
+        CSS.highlights.set('dsh-conv-search-hit', new HighlightCtor(...ranges))
+        window.setTimeout(() => {
+          try { CSS.highlights.delete('dsh-conv-search-hit') } catch { /* ignore */ }
+        }, 3000)
+      } catch {
+        // Older engines keep the row flash from scrollAndFlashElement.
+      }
+    }
+
     function scrollAndFlashElement(element) {
       element.scrollIntoView({ block: 'center', behavior: 'smooth' })
       try {
@@ -450,7 +505,10 @@ window.__ModuleLoader__.load({
         if ((row.textContent || '').toLowerCase().indexOf(lower) === -1) continue
         last = row
       }
-      if (last !== null) scrollAndFlashElement(last)
+      if (last !== null) {
+        scrollAndFlashElement(last)
+        highlightTextInElement(last, needle)
+      }
     }
 
     function SearchIcon(props) {
@@ -689,6 +747,7 @@ window.__ModuleLoader__.load({
           }
           if (isVisible(element)) {
             scrollAndFlashElement(element)
+            highlightTextInElement(element, settledQuery)
             if (advance && results.length > 1) setActive((activeIndex + 1) % results.length)
             return
           }

@@ -1,3 +1,8 @@
+## 1.2.2
+
+- The current-chat scope now searches the **reply text only**: reasoning blocks no longer produce result rows.
+- Jumping to a match highlights every literal occurrence **inside the rendered message** with the CSS Custom Highlight API (falls back to the row flash when unavailable).
+
 ## 1.2.1
 
 - Clicking a result row no longer moves the selection to the next row; only `Enter` advances.
