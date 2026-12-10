@@ -63,12 +63,40 @@ export function apply(ctx) {
       const preference = doc => doc.type === 'assistant/message'
         ? 0
         : doc.type === 'user/message' ? 1 : doc.type === 'tool/result' ? 2 : 3
-      const hit = hits.slice().sort((left, right) => {
+      const ranked = hits.slice().sort((left, right) => {
         const delta = preference(left) - preference(right)
         if (delta !== 0) return delta
         return preference(left) === 0 ? right.seq - left.seq : left.seq - right.seq
-      })[0]
-      const snippet = excerpt(hit.text, text)
+      })
+      // Only report message hits whose reply text (not reasoning) contains the
+      // query; a reasoning-only match must not surface as a session result.
+      let chosen = null
+      for (const candidate of ranked) {
+        let source = candidate.text
+        if (candidate.type.endsWith('/message')) {
+          try {
+            const window = await ctx.sessionQuery.readEvent({ sessionId: record.header.id, seq: candidate.seq })
+            const content = window && window.target && window.target.data && window.target.data.message
+              ? window.target.data.message.content
+              : undefined
+            if (Array.isArray(content)) {
+              const parts = []
+              for (const block of content) {
+                if (block !== null && typeof block === 'object' && block.type === 'text' && typeof block.text === 'string') parts.push(block.text)
+              }
+              source = parts.join('\n')
+            }
+          } catch {
+            source = candidate.text
+          }
+        }
+        if (source.toLowerCase().indexOf(text.toLowerCase()) === -1) continue
+        chosen = { hit: candidate, source }
+        break
+      }
+      if (chosen === null) continue
+      const hit = chosen.hit
+      const snippet = excerpt(chosen.source, text)
       if (snippet.length === 0) continue
       let title = ''
       try {

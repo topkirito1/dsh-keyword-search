@@ -1,3 +1,7 @@
+## 1.2.3
+
+- Workspace scan also only reports message hits whose reply text (not reasoning) contains the query; the snippet comes from that reply.
+
 ## 1.2.2
 
 - The current-chat scope now searches the **reply text only**: reasoning blocks no longer produce result rows.
@@ -32,3 +36,4 @@
 - Jump to a match, expanding folded process content first and flashing the row.
 - Panel stays open after `Enter`; the next `Enter` goes to the next match.
 - Bilingual copy, theme tokens, no network access, no build step.
+
