@@ -442,12 +442,15 @@ window.__ModuleLoader__.load({
       const root = searchScrollRoot(sessionId)
       if (root === null) return
       const lower = text.toLowerCase()
+      // The final answer follows the process rows in the turn, so land on the
+      // LAST matching row instead of the first tool/process hit.
+      let last = null
       for (const row of root.querySelectorAll('[data-chat-node-key]')) {
         if (row.closest('[hidden]') !== null || row.getClientRects().length === 0) continue
         if ((row.textContent || '').toLowerCase().indexOf(lower) === -1) continue
-        scrollAndFlashElement(row)
-        return
+        last = row
       }
+      if (last !== null) scrollAndFlashElement(last)
     }
 
     function SearchIcon(props) {
@@ -589,7 +592,7 @@ window.__ModuleLoader__.load({
           pendingJumpRef.current = false
           if (scope === 'current') {
             const first = results[0]
-            if (first !== undefined) jump(first)
+            if (first !== undefined) jump(first, true)
           }
         }
       }, [settledQuery])
@@ -668,7 +671,7 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const jump = result => {
+      const jump = (result, advance = false) => {
         setNotice('')
         const root = searchScrollRoot(sessionId)
         const find = () => root === null
@@ -686,7 +689,7 @@ window.__ModuleLoader__.load({
           }
           if (isVisible(element)) {
             scrollAndFlashElement(element)
-            if (results.length > 1) setActive((activeIndex + 1) % results.length)
+            if (advance && results.length > 1) setActive((activeIndex + 1) % results.length)
             return
           }
           if (!revealHiddenAt(element) || tries <= 0) {
@@ -710,10 +713,10 @@ window.__ModuleLoader__.load({
         const needle = settledQuery.trim()
         if (row.sessionId === sessionId) {
           onClose()
-          setTimeout(() => revealMatchInConversation(sessionId, needle), 0)
+          setTimeout(() => revealMatchInConversation(sessionId, needle, row.snippet), 0)
           return
         }
-        pendingWorkspaceTarget = { sessionId: row.sessionId, needle }
+        pendingWorkspaceTarget = { sessionId: row.sessionId, needle, anchor: row.snippet }
         if (uiWorkspace !== undefined && uiWorkspace !== null) uiWorkspace.openSession(row.sessionId)
         onClose()
       }
@@ -773,7 +776,7 @@ window.__ModuleLoader__.load({
             openWorkspaceRow(workspaceRows[activeIndex])
           } else {
             const result = results[activeIndex]
-            if (result !== undefined) jump(result)
+            if (result !== undefined) jump(result, true)
           }
         }
       }
@@ -796,7 +799,7 @@ window.__ModuleLoader__.load({
             className: `dsh-conv-search__row${index === activeIndex ? ' is-active' : ''}`,
             onMouseDown: event => event.preventDefault(),
             onMouseEnter: () => setActive(index),
-            onClick: () => jump(result),
+            onClick: () => { setActive(index); jump(result) },
           },
           h('div', { className: 'dsh-conv-search__meta' },
             h('span', { className: 'dsh-conv-search__role' }, roleLabel(t, result.kind)),
@@ -1012,7 +1015,7 @@ window.__ModuleLoader__.load({
         const timer = setTimeout(() => {
           if (cancelled) return
           pendingWorkspaceTarget = null
-          revealMatchInConversation(sessionId, pending.needle)
+          revealMatchInConversation(sessionId, pending.needle, pending.anchor)
         }, 700)
         return () => {
           cancelled = true

@@ -58,7 +58,16 @@ export function apply(ctx) {
         continue
       }
       if (hits.length === 0) continue
-      const hit = hits[0]
+      // Prefer the turn's final answer over tool/process rows: pick the last
+      // matching assistant message, else the first user message, else tool.
+      const preference = doc => doc.type === 'assistant/message'
+        ? 0
+        : doc.type === 'user/message' ? 1 : doc.type === 'tool/result' ? 2 : 3
+      const hit = hits.slice().sort((left, right) => {
+        const delta = preference(left) - preference(right)
+        if (delta !== 0) return delta
+        return preference(left) === 0 ? right.seq - left.seq : left.seq - right.seq
+      })[0]
       const snippet = excerpt(hit.text, text)
       if (snippet.length === 0) continue
       let title = ''

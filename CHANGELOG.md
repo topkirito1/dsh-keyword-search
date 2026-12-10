@@ -1,3 +1,9 @@
+## 1.2.1
+
+- Clicking a result row no longer moves the selection to the next row; only `Enter` advances.
+- A cross-session hit now lands on the **last** matching visible row, so the final answer/table is reached instead of the earlier tool rows.
+- The Host scan prefers a session's matching final assistant message (then user message, then tool result) for the result snippet.
+
 # Changelog
 
 ## 1.2.0
