@@ -14,6 +14,10 @@ window.__ModuleLoader__.load({
     const TEXT_LIMIT = 200000
     const PANEL_WIDTH = 460
     const WORKSPACE_SEARCH_PATH = '/plugins/keyword-search/search'
+    const NATIVE_HIGHLIGHT = 'dsh-conv-search-hit'
+    const HIGHLIGHT_MS = 10000
+    const MAX_HIGHLIGHT_RANGES = 60
+    const MAX_HIGHLIGHT_RECTS = 240
 
     const EN = {
       'button.label': 'Search conversation',
@@ -41,7 +45,7 @@ window.__ModuleLoader__.load({
       'panel.placeholder': 'Search this conversation…',
       'panel.empty': 'No matches in this conversation',
       'panel.emptyFiltered': 'No matches for this type',
-      'panel.idle': 'Type a keyword to search messages, reasoning, tool calls and outputs.',
+      'panel.idle': 'Type a keyword to search messages, replies, tool calls and outputs.',
       'panel.scope': 'Searches the loaded conversation only',
       'panel.hint': '↑↓ move · ←→ type · Enter jump · Esc close',
       'panel.count': '{count} matches',
@@ -91,7 +95,7 @@ window.__ModuleLoader__.load({
       'panel.placeholder': '搜索本对话…',
       'panel.empty': '本对话中没有匹配',
       'panel.emptyFiltered': '该类型下没有匹配',
-      'panel.idle': '输入关键字，搜索消息、推理、工具调用与输出。',
+      'panel.idle': '输入关键字，搜索消息、回答、工具调用与输出。',
       'panel.scope': '仅搜索已加载的对话内容',
       'panel.hint': '↑↓ 结果 · ←→ 筛选 · Enter 跳转 · Esc 关闭',
       'panel.count': '{count} 处匹配',
@@ -305,13 +309,14 @@ window.__ModuleLoader__.load({
       return undefined
     }
 
-    function makeResult(node, text, index, length, shown) {
+    function makeResult(node, text, index, length, shown, occurrence) {
       const start = Math.max(0, index - 64)
       const end = Math.min(text.length, index + length + 96)
       return {
         key: node.key,
         kind: node.kind,
         index,
+        occurrence,
         turn: turnOf(node),
         time: timeOf(node),
         shown,
@@ -366,7 +371,7 @@ window.__ModuleLoader__.load({
         while (index !== -1 && total < COUNT_LIMIT) {
           total += 1
           if (matches.length < RESULT_LIMIT && perNode < NODE_LIMIT) {
-            matches.push(makeResult(node, entry.text, index, needle.length, shownKeys.has(node.key)))
+            matches.push(makeResult(node, entry.text, index, needle.length, shownKeys.has(node.key), perNode))
             perNode += 1
           }
           index = entry.lower.indexOf(lower, index + lower.length)
@@ -431,10 +436,50 @@ window.__ModuleLoader__.load({
       return document.querySelector('[data-conversation-scroll]')
     }
 
-    /** Highlight every literal occurrence inside the row's rendered text. */
-    function highlightTextInElement(element, needle) {
+    function isElementVisible(element) {
+      if (element === null || element === undefined) return false
+      if (element.closest('[hidden]') !== null || element.closest('[inert]') !== null) return false
+      if (element.getClientRects().length === 0) return false
+      const style = window.getComputedStyle(element)
+      return style.display !== 'none' && style.visibility !== 'hidden'
+    }
+
+    /** Every rendered row carrying one stable Conversation key. */
+    function rowsForNode(root, key) {
+      if (root === null) return []
+      try {
+        return Array.from(root.querySelectorAll(`[data-chat-node-key="${attributeEscape(key)}"]`))
+      } catch {
+        return []
+      }
+    }
+
+    /**
+     * One Conversation node can render as several rows: a settled Assistant step
+     * keeps its reasoning in a `reasoning` row and its reply in a `response` row,
+     * both under the same key. Land on a row that really carries the query and
+     * prefer the reply, so a hit in the answer never opens the thinking block.
+     */
+    function pickRowFor(rows, needle) {
+      const visible = rows.filter(isElementVisible)
+      const isReply = row => row.getAttribute('data-chat-group-part') !== 'reasoning'
+        && row.getAttribute('data-chat-flow-kind') === 'assistant-step'
+      const painted = visible.filter(row => literalRanges(row, needle).length > 0)
+      const paintedReply = painted.filter(isReply)
+      if (paintedReply.length > 0) return paintedReply[0]
+      const paintedOther = painted.filter(row => row.getAttribute('data-chat-group-part') !== 'reasoning')
+      if (paintedOther.length > 0) return paintedOther[0]
+      if (painted.length > 0) return painted[0]
+      const replies = visible.filter(row => row.getAttribute('data-chat-group-part') !== 'reasoning')
+      if (replies.length > 0) return replies[0]
+      if (visible.length > 0) return visible[0]
+      return rows[0] ?? null
+    }
+
+    /** Literal, case-insensitive text ranges for one needle inside one row. */
+    function literalRanges(element, needle) {
       const text = typeof needle === 'string' ? needle.trim() : ''
-      if (text.length === 0 || element === null) return
+      if (text.length === 0 || element === null) return []
       const lower = text.toLowerCase()
       const ranges = []
       try {
@@ -446,11 +491,11 @@ window.__ModuleLoader__.load({
           },
         })
         let node = walker.nextNode()
-        while (node !== null && ranges.length < 60) {
+        while (node !== null && ranges.length < MAX_HIGHLIGHT_RANGES) {
           const content = node.nodeValue || ''
           const contentLower = content.toLowerCase()
           let at = contentLower.indexOf(lower)
-          while (at !== -1 && ranges.length < 60) {
+          while (at !== -1 && ranges.length < MAX_HIGHLIGHT_RANGES) {
             const range = document.createRange()
             range.setStart(node, at)
             range.setEnd(node, at + text.length)
@@ -460,55 +505,187 @@ window.__ModuleLoader__.load({
           node = walker.nextNode()
         }
       } catch {
-        return
+        return []
       }
+      return ranges
+    }
+
+    /** Register the ranges with the CSS Custom Highlight API when the engine has it. */
+    function registerNativeHighlight(ranges) {
+      if (typeof CSS === 'undefined' || CSS === null || CSS.highlights === undefined) return
       const HighlightCtor = typeof Highlight === 'function' ? Highlight : undefined
-      if (HighlightCtor === undefined || typeof CSS === 'undefined' || CSS === null || CSS.highlights === undefined) return
+      if (HighlightCtor === undefined) return
       try {
-        CSS.highlights.set('dsh-conv-search-hit', new HighlightCtor(...ranges))
-        window.setTimeout(() => {
-          try { CSS.highlights.delete('dsh-conv-search-hit') } catch { /* ignore */ }
-        }, 3000)
+        CSS.highlights.set(NATIVE_HIGHLIGHT, new HighlightCtor(...ranges))
       } catch {
-        // Older engines keep the row flash from scrollAndFlashElement.
+        // The painted overlay is the primary cue; this call is only an enhancement.
       }
     }
 
-    function scrollAndFlashElement(element) {
-      element.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      try {
-        element.animate([
-          { boxShadow: '0 0 0 2px var(--dsw-alias-brand-primary)' },
-          { boxShadow: '0 0 0 2px transparent' },
-        ], { duration: 1400, easing: 'ease-out' })
-      } catch {
-        // Older browsers may lack the Web Animations API; scrolling still works.
+    function clearNativeHighlight() {
+      if (typeof CSS === 'undefined' || CSS === null || CSS.highlights === undefined) return
+      try { CSS.highlights.delete(NATIVE_HIGHLIGHT) } catch { /* ignore */ }
+    }
+
+    let activeHighlight = null
+
+    function clearMatchHighlight() {
+      const current = activeHighlight
+      if (current === null) return
+      activeHighlight = null
+      try { current() } catch { /* ignore */ }
+    }
+
+    /** Pick the one occurrence the caller asked for, clamped to what the row has. */
+    function matchRange(element, needle, occurrence) {
+      const ranges = literalRanges(element, needle)
+      if (ranges.length === 0) return null
+      const wanted = typeof occurrence === 'number' && Number.isSafeInteger(occurrence) && occurrence >= 0
+        ? Math.min(occurrence, ranges.length - 1)
+        : 0
+      return ranges[wanted]
+    }
+
+    /**
+     * Mark exactly one occurrence with a tight word-sized bar plus a slim edge
+     * tick, and keep it aligned while the row scrolls. Nothing else is framed:
+     * a whole-message outline reads as "a big box" and stops pointing anywhere.
+     * @param element - row that holds the match.
+     * @param needle - literal query text.
+     * @param occurrence - zero-based occurrence inside the row, when known.
+     */
+    function paintMatchHighlight(element, needle, occurrence) {
+      clearMatchHighlight()
+      if (element === null) return
+      const target = matchRange(element, needle, occurrence)
+      if (target === null) return
+      registerNativeHighlight([target])
+      const host = document.createElement('div')
+      host.setAttribute('data-dsh-conv-search-overlay', '')
+      host.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:1199'
+      const draw = () => {
+        host.replaceChildren()
+        let painted = 0
+        for (const rect of target.getClientRects()) {
+          if (painted >= MAX_HIGHLIGHT_RECTS) return
+          if (rect.width < 1 || rect.height < 1) continue
+          const bar = document.createElement('div')
+          bar.style.cssText = `position:fixed;left:${Math.round(rect.left)}px;top:${Math.round(rect.top)}px;width:${Math.round(rect.width)}px;height:${Math.round(rect.height)}px;border-radius:3px;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 42%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dsw-alias-brand-primary) 75%,transparent)`
+          host.append(bar)
+          const tick = document.createElement('div')
+          tick.style.cssText = `position:fixed;left:${Math.max(0, Math.round(rect.left) - 7)}px;top:${Math.round(rect.top)}px;width:3px;height:${Math.round(rect.height)}px;border-radius:2px;background:var(--dsw-alias-brand-primary)`
+          host.append(tick)
+          painted += 1
+        }
       }
+      const reposition = () => { draw() }
+      let timer = 0
+      let ticker = 0
+      const release = () => {
+        window.removeEventListener('scroll', reposition, true)
+        window.removeEventListener('resize', reposition)
+        if (timer !== 0) window.clearTimeout(timer)
+        if (ticker !== 0) window.clearInterval(ticker)
+        try { host.remove() } catch { /* ignore */ }
+        clearNativeHighlight()
+      }
+      window.addEventListener('scroll', reposition, true)
+      window.addEventListener('resize', reposition)
+      try { document.body.append(host) } catch { return }
+      draw()
+      // Detached nodes (session switch, re-render) yield no rects, so the tick
+      // also retires the paint instead of leaving it stranded over new content.
+      ticker = window.setInterval(reposition, 400)
+      timer = window.setTimeout(() => {
+        if (activeHighlight === release) activeHighlight = null
+        try { release() } catch { /* ignore */ }
+      }, HIGHLIGHT_MS)
+      activeHighlight = release
+    }
+
+    /** Current search-panel box, which must not cover the landed match. */
+    function searchPanelRect() {
+      const panel = document.querySelector('[data-dsh-conversation-search="panel"], [data-dsh-keyword-search="panel"]')
+      return panel === null ? null : panel.getBoundingClientRect()
+    }
+
+    /**
+     * Scroll the conversation so the matched line is visible and clear of the
+     * panel. Centering the whole message is not enough: a long answer puts the
+     * keyword outside the viewport even though its row is centered, and a match
+     * on the right side of a wide line can land under the panel.
+     * @param scroller - conversation scroll container.
+     * @param range - literal range of the match.
+     * @returns whether the scroller was moved.
+     */
+    function scrollRangeIntoView(scroller, range) {
+      if (scroller === null || range === null) return false
+      let rect = null
+      for (const candidate of range.getClientRects()) {
+        if (candidate.width >= 1 && candidate.height >= 1) { rect = candidate; break }
+      }
+      if (rect === null) return false
+      const box = scroller.getBoundingClientRect()
+      let targetTop = box.top + box.height / 2 - rect.height / 2
+      const panel = searchPanelRect()
+      const overlapsPanel = panel !== null && rect.left < panel.right && rect.right > panel.left
+        && targetTop < panel.bottom && targetTop + rect.height > panel.top
+      if (overlapsPanel) {
+        const below = panel.bottom + 24
+        const above = panel.top - 24 - rect.height
+        if (below + rect.height <= box.bottom - 16) targetTop = below
+        else if (above >= box.top + 16) targetTop = above
+      }
+      // rect.top is viewport-relative, so scrolling by (rect.top - targetTop)
+      // moves the matched line exactly onto targetTop. The jump is instant on
+      // purpose: this scroll container ignores `behavior: 'smooth'`, and a search
+      // jump should land immediately anyway.
+      const top = scroller.scrollTop + (rect.top - targetTop)
+      scroller.scrollTo({ top: Math.max(0, top), behavior: 'auto' })
+      return true
+    }
+
+    function scrollToRow(element) {
+      element.scrollIntoView({ block: 'center', behavior: 'auto' })
     }
 
 
     /**
-     * Best-effort in-session landing for a cross-session hit: scroll the first
-     * visible chat row whose rendered text contains the query, then flash it.
+     * Best-effort in-session landing for a cross-session hit: scroll the last
+     * visible reply row whose rendered text contains the query, then highlight
+     * the literal occurrences inside it. The target session may still be
+     * mounting, so retry briefly before giving up.
      */
-    function revealMatchInConversation(sessionId, needle) {
+    function revealMatchInConversation(sessionId, needle, attempt = 0) {
       const text = typeof needle === 'string' ? needle.trim() : ''
       if (text.length === 0) return
       const root = searchScrollRoot(sessionId)
-      if (root === null) return
+      if (root === null) {
+        if (attempt < 20) window.setTimeout(() => revealMatchInConversation(sessionId, needle, attempt + 1), 250)
+        return
+      }
       const lower = text.toLowerCase()
-      // The final answer follows the process rows in the turn, so land on the
-      // LAST matching row instead of the first tool/process hit.
-      let last = null
-      for (const row of root.querySelectorAll('[data-chat-node-key]')) {
-        if (row.closest('[hidden]') !== null || row.getClientRects().length === 0) continue
-        if ((row.textContent || '').toLowerCase().indexOf(lower) === -1) continue
-        last = row
+      const rows = Array.from(root.querySelectorAll('[data-chat-node-key]'))
+      const matched = rows.filter(row => isElementVisible(row) && (row.textContent || '').toLowerCase().includes(lower))
+      if (matched.length === 0) {
+        if (attempt < 20) window.setTimeout(() => revealMatchInConversation(sessionId, needle, attempt + 1), 250)
+        return
       }
-      if (last !== null) {
-        scrollAndFlashElement(last)
-        highlightTextInElement(last, needle)
+      // Only a row whose text nodes really contain the query can be highlighted;
+      // wrappers such as the turn footer and its presented-file cards also quote
+      // the reply text, so the answer row is ranked first.
+      const painted = matched.filter(row => literalRanges(row, needle).length > 0)
+      if (painted.length === 0) {
+        if (attempt < 20) window.setTimeout(() => revealMatchInConversation(sessionId, needle, attempt + 1), 250)
+        return
       }
+      const answers = painted.filter(row => row.getAttribute('data-chat-flow-kind') === 'assistant-step'
+        && row.getAttribute('data-chat-group-part') !== 'reasoning')
+      const replies = painted.filter(row => row.getAttribute('data-chat-group-part') !== 'reasoning')
+      const pool = answers.length > 0 ? answers : replies.length > 0 ? replies : painted
+      const target = pool[pool.length - 1]
+      if (!scrollRangeIntoView(root, matchRange(target, needle))) scrollToRow(target)
+      paintMatchHighlight(target, needle)
     }
 
     function SearchIcon(props) {
@@ -644,6 +821,7 @@ window.__ModuleLoader__.load({
       }, [focusTick, ready])
 
       React.useEffect(() => {
+        clearMatchHighlight()
         setActive(0)
         setNotice('')
         if (pendingJumpRef.current) {
@@ -708,14 +886,6 @@ window.__ModuleLoader__.load({
         if (row !== null) row.scrollIntoView({ block: 'nearest' })
       }, [activeIndex, rows])
 
-      const isVisible = element => {
-        if (element === null) return false
-        if (element.closest('[hidden]') !== null || element.closest('[inert]') !== null) return false
-        if (element.getClientRects().length === 0) return false
-        const style = window.getComputedStyle(element)
-        return style.display !== 'none' && style.visibility !== 'hidden'
-      }
-
       // Chat keeps folded process content mounted with hidden="until-found" and
       // reveals it on the browser-find `beforematch` event; reuse that contract.
       const revealHiddenAt = element => {
@@ -732,12 +902,9 @@ window.__ModuleLoader__.load({
       const jump = (result, advance = false) => {
         setNotice('')
         const root = searchScrollRoot(sessionId)
-        const find = () => root === null
-          ? null
-          : root.querySelector(`[data-chat-node-key="${attributeEscape(result.key)}"]`)
         const attempt = tries => {
-          const element = find()
-          if (element === null) {
+          const rows = rowsForNode(root, result.key)
+          if (rows.length === 0) {
             if (tries > 0) {
               setTimeout(() => attempt(tries - 1), 70)
               return
@@ -745,13 +912,17 @@ window.__ModuleLoader__.load({
             setNotice(t('panel.notVisible'))
             return
           }
-          if (isVisible(element)) {
-            scrollAndFlashElement(element)
-            highlightTextInElement(element, settledQuery)
+          const target = pickRowFor(rows, settledQuery)
+          if (target !== null && isElementVisible(target)) {
+            const range = matchRange(target, settledQuery, result.occurrence)
+            if (!scrollRangeIntoView(root, range)) scrollToRow(target)
+            paintMatchHighlight(target, settledQuery, result.occurrence)
             if (advance && results.length > 1) setActive((activeIndex + 1) % results.length)
             return
           }
-          if (!revealHiddenAt(element) || tries <= 0) {
+          // Unfold a folded row that carries the match before reporting a miss.
+          const folded = rows.find(row => !isElementVisible(row) && revealHiddenAt(row))
+          if (folded === undefined || tries <= 0) {
             setNotice(t('panel.notVisible'))
             return
           }
@@ -772,7 +943,7 @@ window.__ModuleLoader__.load({
         const needle = settledQuery.trim()
         if (row.sessionId === sessionId) {
           onClose()
-          setTimeout(() => revealMatchInConversation(sessionId, needle, row.snippet), 0)
+          setTimeout(() => revealMatchInConversation(sessionId, needle), 0)
           return
         }
         pendingWorkspaceTarget = { sessionId: row.sessionId, needle, anchor: row.snippet }
@@ -1064,6 +1235,7 @@ window.__ModuleLoader__.load({
       const buttonRef = React.useRef(null)
       const close = React.useCallback(() => {
         setOpen(false)
+        clearMatchHighlight()
         if (buttonRef.current !== null) buttonRef.current.focus()
       }, [])
 
@@ -1074,7 +1246,7 @@ window.__ModuleLoader__.load({
         const timer = setTimeout(() => {
           if (cancelled) return
           pendingWorkspaceTarget = null
-          revealMatchInConversation(sessionId, pending.needle, pending.anchor)
+          revealMatchInConversation(sessionId, pending.needle)
         }, 700)
         return () => {
           cancelled = true

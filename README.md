@@ -8,7 +8,7 @@ DeepSeek Harness 关键词搜索：会话标题栏的放大镜 + `Ctrl+F`，支�
 
 - **Two scopes**: **This chat** searches the loaded conversation (messages, reasoning, tool inputs/outputs) with type filters and jump-to-match; **All sessions** scans the workspace's session logs on the Host with a literal, case-insensitive substring match, so Chinese phrases match without word segmentation.
 - **Type filters** (this chat): All / You / Assistant / Tool / Context / Other, switchable with `←` / `→` (plain arrows switch the filter without moving the caret; `Shift`+arrows still select text).
-- **Jump to a match**: in this chat, folded process content is expanded before scrolling and the row flashes; for another session, the row opens that session and best-effort scrolls to the first visible message containing the query.
+- **Jump to a match**: in this chat, the view lands on the row that actually holds the keyword — an answer hit opens the answer, not the thinking block — and paints the literal occurrences; for another session, the row opens that session and scrolls to the matching reply.
 - **Panel stays open** after `Enter`, so you can walk through the current chat's hits.
 - **Honest limits** in the footer: long entries searched only up to 200k characters, unrenderable matches reported, and "one best match per session" for workspace results.
 - **Bilingual** (follows the DSH locale), light/dark themes via `--dsw-alias-*` tokens, no network calls.
@@ -29,7 +29,7 @@ Or in the DSH GUI: **Plugins → Add plugin** and enter `dsh-keyword-search`. Re
 
 1. Open a session, press `Ctrl+F` (or click the magnifier). The input is focused automatically.
 2. Type a keyword. Switch **This chat / All sessions** at the top of the panel.
-3. **This chat**: results list role, turn, time and a highlighted snippet. Use the type chips or `←` / `→` to narrow. Click a row or press `Enter` to jump; folded content expands first.
+3. **This chat**: results list role, turn, time and a highlighted snippet. Use the type chips or `←` / `→` to narrow. Click a row or press `Enter` to jump: the conversation scrolls the matched line into view (clear of the panel) and marks exactly that occurrence.
 4. **All sessions**: each row is one session with its best matching snippet. Click a row (or `Enter`) to open that session; the matched message is scrolled to when it is already loaded.
 5. `↑` / `↓` move, `Esc` closes. The panel stays open after `Enter`.
 

@@ -1,3 +1,17 @@
+## 1.2.5
+
+- **The jump now actually moves the view to the keyword**: the old landing used `scrollIntoView({ behavior: 'smooth' })`, which this scroll container ignores, so pressing Enter left the transcript where it was. The panel now scrolls the conversation itself, and the landing is instant.
+- **The keyword lands clear of the search panel**: when the matched line would sit under the panel, it is placed just below it instead of behind it.
+- **Only the matched word is marked**: the whole-message outline (which read as a big box and pointed at nothing) is gone. One occurrence gets a tight bar plus a slim edge tick.
+- Each result row highlights **its own** occurrence, so the 2nd/3rd hit of a repeated word lands on that one instead of tinting every hit in the message.
+- The mark stays 10 seconds (was 4), follows scrolling, and retires as soon as its nodes are gone.
+
+## 1.2.4
+
+- **Jumping no longer opens the thinking block**: a settled Assistant step renders as two rows under one key (a `reasoning` row and a `response` row), and the panel used to take the first one. The jump now lands on the row that actually contains the keyword, preferring the reply, so a hit in the answer reaches the answer.
+- **The match is highlighted again**: the highlight is painted as an overlay over the literal occurrences instead of relying only on the CSS Custom Highlight API (silently invisible on some builds). It follows scrolling, and clears after 4 seconds, when the query changes, or when the panel closes.
+- A cross-session hit retries while the target session mounts, lands on the last visible reply row, and highlights it the same way.
+
 ## 1.2.3
 
 - **This chat opens on 助手 (assistant answers) by default**: the panel starts with the assistant type filter selected, so results come from reply text. Switch to 全部 / 你 / 工具 / 上下文 to search other content explicitly.
