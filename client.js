@@ -547,9 +547,9 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Mark exactly one occurrence with a tight word-sized bar plus a slim edge
-     * tick, and keep it aligned while the row scrolls. Nothing else is framed:
-     * a whole-message outline reads as "a big box" and stops pointing anywhere.
+     * Mark exactly one occurrence with a tight yellow word-sized bar, and keep
+     * it aligned while the row scrolls. Nothing else is framed: a whole-message
+     * outline reads as "a big box" and stops pointing anywhere.
      * @param element - row that holds the match.
      * @param needle - literal query text.
      * @param occurrence - zero-based occurrence inside the row, when known.
@@ -570,11 +570,8 @@ window.__ModuleLoader__.load({
           if (painted >= MAX_HIGHLIGHT_RECTS) return
           if (rect.width < 1 || rect.height < 1) continue
           const bar = document.createElement('div')
-          bar.style.cssText = `position:fixed;left:${Math.round(rect.left)}px;top:${Math.round(rect.top)}px;width:${Math.round(rect.width)}px;height:${Math.round(rect.height)}px;border-radius:3px;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 42%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dsw-alias-brand-primary) 75%,transparent)`
+          bar.style.cssText = `position:fixed;left:${Math.round(rect.left)}px;top:${Math.round(rect.top)}px;width:${Math.round(rect.width)}px;height:${Math.round(rect.height)}px;border-radius:2px;background:color-mix(in srgb,#ffd60a 45%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,#e6b800 80%,transparent)`
           host.append(bar)
-          const tick = document.createElement('div')
-          tick.style.cssText = `position:fixed;left:${Math.max(0, Math.round(rect.left) - 7)}px;top:${Math.round(rect.top)}px;width:3px;height:${Math.round(rect.height)}px;border-radius:2px;background:var(--dsw-alias-brand-primary)`
-          host.append(tick)
           painted += 1
         }
       }

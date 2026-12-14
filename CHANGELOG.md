@@ -1,3 +1,7 @@
+## 1.2.6
+
+- The match mark is now a **yellow highlight** (brand color removed) and the slim edge tick next to it is gone.
+
 ## 1.2.5
 
 - **The jump now actually moves the view to the keyword**: the old landing used `scrollIntoView({ behavior: 'smooth' })`, which this scroll container ignores, so pressing Enter left the transcript where it was. The panel now scrolls the conversation itself, and the landing is instant.
