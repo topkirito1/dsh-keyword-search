@@ -705,8 +705,6 @@ window.__ModuleLoader__.load({
         filter, onFilterChange, focusTick, scope, onScopeChange, uiWorkspace,
       } = props
       const order = useChat(snapshot => snapshot.order)
-      // Finalized message content arrives through legacy.nodes; it is the re-search signal for settled text.
-      const legacyNodes = useChat(snapshot => snapshot.legacy.nodes)
       const store = useChat(snapshot => snapshot.nodes)
       const [settledQuery, setSettledQuery] = React.useState(query)
       const [active, setActive] = React.useState(0)
@@ -776,7 +774,7 @@ window.__ModuleLoader__.load({
 
       const search = React.useMemo(
         () => collectMatches(store, order, settledQuery, filter),
-        [store, order, legacyNodes, settledQuery, filter],
+        [store, order, settledQuery, filter],
       )
       const results = search.matches
       const hasQuery = settledQuery.trim().length > 0

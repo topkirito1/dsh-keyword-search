@@ -14,7 +14,7 @@ const DEFAULT_LIMIT = 30
 const MAX_QUERY_LENGTH = 200
 const TIME_BUDGET_MS = 4000
 
-export const inject = ['webServer', 'connection', 'sessionQuery']
+export const inject = ['webServer', 'sessionQuery']
 
 /** Build a bounded plain-text excerpt around the first literal occurrence. */
 function excerpt(text, query) {
@@ -116,13 +116,8 @@ export function apply(ctx) {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: SEARCH_PATH,
+    auth: 'required',
     handler: async (req, res) => {
-      const rejection = ctx.connection.requestRejection(req)
-      if (rejection !== undefined) {
-        res.statusCode = rejection
-        res.end()
-        return
-      }
       if (req.method !== 'GET') {
         res.statusCode = 405
         res.setHeader('allow', 'GET')
